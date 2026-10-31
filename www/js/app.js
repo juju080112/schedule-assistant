@@ -609,7 +609,7 @@ function showPage(id) {
   if (id === 'page-coursetable' && window.CourseSync && window.CourseSync.renderCourseTable) window.CourseSync.renderCourseTable();
   if (id === 'page-settings') loadSettingsUI();
   if (id === 'page-chat') renderChat();
-  if (window.GlassFX) window.GlassFX.refreshAll();
+  if (window.GlassFX) window.GlassFX.refreshHeader();
 }
 document.querySelectorAll('.tab').forEach((tab) => {
   tab.addEventListener('click', () => showPage(tab.dataset.page));
@@ -2434,9 +2434,37 @@ const GlassFX = (() => {
     return Math.sqrt(ax * ax + ay * ay) + Math.min(Math.max(qx, qy), 0) - r;
   }
   /* 位移图：边缘处把采样点向中心收，形成放大+压缩的透镜边缘；中心保持中性 */
-  /* v1.9.40：位移图改用 shuding/liquid-glass 的边缘曲线；
-     折射强度 = 自然尺度 × 0.4（底栏 388×62 约 25px，和用户在模拟器上选的一致） */
-  function buildMap(w, h) {
+  function buildMap(w, h, radius, band, bottomOnly, shift) {
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const ctx = cv.getContext('2d');
+    const img = ctx.createImageData(w, h);
+    const xs = new Float32Array(w * h), ys = new Float32Array(w * h);
+    let maxAbs = 1e-6;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        const d = bottomOnly ? (h - y - 0.5) : -sdf(x + 0.5, y + 0.5, w, h, radius);
+        const t = smoothstep(1 - d / band);
+        const dx = (w / 2 - (x + 0.5)) * t;
+        const dy = (h / 2 - (y + 0.5)) * t;
+        xs[i] = dx; ys[i] = dy;
+        const a = Math.max(Math.abs(dx), Math.abs(dy));
+        if (a > maxAbs) maxAbs = a;
+      }
+    }
+    for (let i = 0; i < w * h; i++) {
+      const k = i * 4;
+      img.data[k] = Math.round(128 + xs[i] / maxAbs * 127);
+      img.data[k + 1] = Math.round(128 + ys[i] / maxAbs * 127);
+      img.data[k + 2] = img.data[k + 1];
+      img.data[k + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    return { url: cv.toDataURL('image/png'), shift, w, h };
+  }
+  /* B0（shuding/liquid-glass）位移图：底栏固定 scale 25，和模拟器里选的一致 */
+  function buildShuMap(w, h, factor) {
     const shuSDF = (x, y, hw, hh, r) => {
       const qx = Math.abs(x) - hw + r, qy = Math.abs(y) - hh + r;
       const ax = Math.max(qx, 0), ay = Math.max(qy, 0);
@@ -2472,7 +2500,8 @@ const GlassFX = (() => {
       img.data[p + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);
-    return { url: cv.toDataURL('image/png'), scale: half * 0.4 };
+    factor = factor || 0.48;
+    return { url: cv.toDataURL('image/png'), shift: half * factor / 2, w, h };
   }
   function ensureDefs() {
     if (defs) return defs;
@@ -2495,8 +2524,16 @@ const GlassFX = (() => {
   }
   function setFilter(id, map) {
     const f = defs.querySelector('#' + id);
-    f.querySelector('feImage').setAttribute('href', map.url);
-    f.querySelector('feDisplacementMap').setAttribute('scale', map.scale);
+    const fe = f.querySelector('feImage');
+    fe.setAttribute('href', map.url);
+    /* 关键：feImage 必须按位移图的真实像素尺寸绘制；用 100% 会被拉伸，
+       导致折射糊成一片、和模拟器对不上 */
+    fe.setAttribute('x', '0');
+    fe.setAttribute('y', '0');
+    fe.setAttribute('width', map.w);
+    fe.setAttribute('height', map.h);
+    fe.setAttribute('preserveAspectRatio', 'none');
+    f.querySelector('feDisplacementMap').setAttribute('scale', map.shift * 2);
   }
   /* v1.9.28 日程/课程日期胶囊：更轻的折射，直接作用在胶囊自身的 backdrop-filter 上 */
   const chipCache = new Map();
@@ -2538,7 +2575,7 @@ const GlassFX = (() => {
       if (!id) {
         id = 'lgChip' + (++chipSeq);
         addLensFilter(id);
-        setFilter(id, buildMap(w, h, h / 2, 6, false, 3));
+        setFilter(id, buildShuMap(w, h));
         chipCache.set(key, id);
       }
       el.style.boxShadow = 'inset 0 1px 1px rgba(255,255,255,.45)';
@@ -2564,10 +2601,10 @@ const GlassFX = (() => {
     if (!id) {
       id = 'lgCard' + (++chipSeq);
       addLensFilter(id);
-      setFilter(id, buildMap(w, h, 16, 10, false, 6));
+      setFilter(id, buildMap(w, h, 28, 10, false, 6));
       cardCache.set(key, id);
     }
-    el.style.backdropFilter = 'url(#' + id + ') blur(0.25px) contrast(1.2) brightness(1.05) saturate(1.1)';
+    el.style.backdropFilter = 'url(#' + id + ') saturate(175%) brightness(1.12)';
     el.style.webkitBackdropFilter = el.style.backdropFilter;
   }
   function refreshCards() {
@@ -2608,10 +2645,10 @@ const GlassFX = (() => {
     if (!id) {
       id = 'lgSurf' + (++chipSeq);
       addLensFilter(id);
-      setFilter(id, buildMap(w, h, p.radius, p.band, false, p.shift));
+      setFilter(id, buildShuMap(w, h));
       surfaceCache.set(key, id);
     }
-    var chain = el.closest('#settingsSub')
+    const chain = el.closest('#settingsSub')
       ? 'url(#' + id + ') blur(18px) contrast(1.2) brightness(1.05) saturate(1.1)'
       : 'url(#' + id + ') blur(0.25px) contrast(1.2) brightness(1.05) saturate(1.1)';
     el.style.backdropFilter = chain;
@@ -2666,6 +2703,17 @@ const GlassFX = (() => {
       setFilter(HDR_ID, buildMap(w, ht, 0, 14, true, 7));
     }
     applyWarp(h, HDR_ID);
+    /* 顶栏用 A0：SDF 向心位移 + 不模糊 + 原来的渐变染色/高光 */
+    const hw = h.querySelector(':scope > .lg-warp');
+    const htint = h.querySelector(':scope > .lg-tint');
+    if (hw) {
+      hw.style.backdropFilter = 'saturate(175%) brightness(1.12)';
+      hw.style.webkitBackdropFilter = 'saturate(175%) brightness(1.12)';
+    }
+    if (htint) {
+      htint.style.background = '';
+      htint.style.boxShadow = '';
+    }
   }
   function refreshTab() {
     const t = document.querySelector('.tabbar');
@@ -2676,9 +2724,22 @@ const GlassFX = (() => {
     const key = w + 'x' + ht;
     if (key !== tabKey) {
       tabKey = key;
-      setFilter(TAB_ID, buildMap(w, ht, 31, 16, false, 12));
+      setFilter(TAB_ID, buildShuMap(w, ht));
     }
     applyWarp(t, TAB_ID);
+    /* B0：折射直接走 backdrop-filter，浅色底 + 底部内阴影，无模糊 */
+    const warp = t.querySelector(':scope > .lg-warp');
+    const tint = t.querySelector(':scope > .lg-tint');
+    if (warp) {
+      warp.style.filter = 'none';
+      warp.style.webkitFilter = 'none';
+      warp.style.backdropFilter = 'url(#' + TAB_ID + ') blur(0.25px) contrast(1.2) brightness(1.05) saturate(1.1)';
+      warp.style.webkitBackdropFilter = warp.style.backdropFilter;
+    }
+    if (tint) {
+      tint.style.background = 'rgba(255,255,255,.08)';
+      tint.style.boxShadow = 'inset 0 -10px 25px rgba(0,0,0,.15)';
+    }
   }
   function refreshAll() { refreshHeader(); refreshTab(); refreshChips(); refreshCards(); refreshSurfaces(); }
   function schedule() {

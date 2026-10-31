@@ -14,6 +14,12 @@ public class MainActivity extends BridgeActivity {
     registerPlugin(CoursePlugin.class);
     registerPlugin(SystemPlugin.class);
     super.onCreate(savedInstanceState);
+    /* v1.9.53：关闭 WebView 原生边缘回弹（拉伸），固定顶栏/底栏不再被系统带着动；
+       页面顶部的弹性由 JS 自制回弹提供。 */
+    try {
+      android.webkit.WebView wv = getBridge().getWebView();
+      if (wv != null) wv.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
+    } catch (Exception e) {}
     maybeExportDiag();
   }
 

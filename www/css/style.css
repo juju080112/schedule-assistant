@@ -15,7 +15,7 @@
   --danger: #D54941;
   --ok: #38A56A;
   --warn: #C08130;
-  --radius: 16px;
+  --radius: 28px;
   --shadow: 0 2px 16px rgba(24, 36, 49, 0.05);
 
   /* ===== 主题变量（v1.8.0）===== */
@@ -109,7 +109,7 @@ body {
   border: none;
   background: var(--glass-bg); color: var(--text);
   box-shadow: var(--glass-inset);
-  font-size: 12px; padding: 6px 13px; border-radius: 14px;
+  font-size: 12px; padding: 6px 13px; border-radius: 16px;
 }
 .header-action:active { background: var(--glass-bg-strong); }
 .header .sub { font-size: 12.5px; color: var(--text-sub); margin-top: 6px; font-weight: 400; }
@@ -141,7 +141,7 @@ textarea { resize: none; line-height: 1.6; }
 .attach-list { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
 .attach-item {
   display: flex; align-items: center; justify-content: space-between;
-  background: var(--glass-bg-strong); border-radius: 12px; padding: 9px 14px; font-size: 13px;
+  background: var(--glass-bg-strong); border-radius: 18px; padding: 9px 14px; font-size: 13px;
   box-shadow: var(--glass-inset), var(--glass-shadow-soft);
 }
 .attach-item .rm { color: var(--danger); border: none; background: none; font-size: 15px; padding: 2px 6px; }
@@ -182,7 +182,7 @@ textarea { resize: none; line-height: 1.6; }
   font-size: 14px; line-height: 1.5;
 }
 .result-item .tag {
-  flex-shrink: 0; font-size: 11px; padding: 3px 9px; border-radius: 6px; margin-top: 2px;
+  flex-shrink: 0; font-size: 11px; padding: 3px 9px; border-radius: 10px; margin-top: 2px;
   background: var(--primary-light); color: var(--primary); font-weight: 500;
 }
 .result-item .tag.sched { background: var(--tag-sched-bg); color: var(--warn); }
@@ -226,7 +226,7 @@ textarea { resize: none; line-height: 1.6; }
 .form-group .req { color: var(--danger); font-size: 11.5px; font-weight: 400; }
 .form-group .hint { font-size: 12px; color: var(--text-sub); margin-top: 7px; line-height: 1.6; }
 .form-group .hint code, .privacy-note code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; background: var(--bg-input); padding: 1px 4px; border-radius: 4px; }
-.ai-advanced { margin: 2px 0 18px; border: none; border-radius: 12px; padding: 12px 14px; background: var(--glass-bg); }
+.ai-advanced { margin: 2px 0 18px; border: none; border-radius: 20px; padding: 12px 14px; background: var(--glass-bg); }
 .ai-advanced summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text-sub); }
 .ai-advanced .form-group { margin: 12px 0 0; }
 .ai-advanced textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
@@ -255,8 +255,8 @@ textarea { resize: none; line-height: 1.6; }
 .lg-warp {
   position: absolute; inset: 0; z-index: -1;
   pointer-events: none; border-radius: inherit;
-  backdrop-filter: blur(0.25px) contrast(1.2) brightness(1.05) saturate(1.1);
-  -webkit-backdrop-filter: blur(0.25px) contrast(1.2) brightness(1.05) saturate(1.1);
+  backdrop-filter: blur(6px) saturate(170%) brightness(1.08);
+  -webkit-backdrop-filter: blur(6px) saturate(170%) brightness(1.08);
 }
 .lg-tint {
   position: absolute; inset: 0; z-index: -1;
@@ -269,13 +269,13 @@ textarea { resize: none; line-height: 1.6; }
   box-shadow:
     inset 0 1px 1px rgba(255, 255, 255, .62),
     inset 0 -1px 1px rgba(255, 255, 255, .22),
-    inset 0 0 0 .5px rgba(255, 255, 255, .16),
-    inset 0 -10px 25px rgba(0, 0, 0, .12);
+    inset 0 0 0 .5px rgba(255, 255, 255, .16);
 }
 
 /* 底部导航：iOS 26 液态玻璃悬浮胶囊（v1.9.15） */
 .tabbar {
-  position: fixed; left: 12px; right: 12px; bottom: calc(var(--tab-safe) + 2px);
+  position: fixed; left: 15px; right: 15px; bottom: calc(var(--tab-safe) + 2px);
+  transform: translateZ(0);
   height: 62px; padding: 5px;
   display: flex; gap: 2px;
   border-radius: 31px;
@@ -448,7 +448,7 @@ body.sub-open #page-settings, body.sub-open .tabbar { visibility: hidden; }
 }
 /* min-height:0 关键：否则 flex 子项按内容撑高，整页滚动、顶栏被带走 */
 .chat-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 14px calc(100px + var(--tab-safe)); -webkit-overflow-scrolling: touch; }
-.msg { max-width: 86%; margin: 9px 0; padding: 10px 14px; border-radius: 14px; font-size: 14.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
+.msg { max-width: 86%; margin: 9px 0; padding: 10px 14px; border-radius: 22px; font-size: 14.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
 .msg.user { margin-left: auto; background: var(--primary); color: #fff; border-bottom-right-radius: 4px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 4px 12px rgba(10, 89, 247, .18); }
 .msg.ai { background: var(--glass-bg); color: var(--text); border-bottom-left-radius: 4px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 2px 8px rgba(24, 36, 49, .06); }
 .msg.error { background: var(--msg-error-bg); border: 1px solid var(--msg-error-border); color: var(--msg-error-text); }
@@ -463,7 +463,7 @@ body.sub-open #page-settings, body.sub-open .tabbar { visibility: hidden; }
   backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
   box-shadow: var(--glass-inset), var(--glass-shadow-soft);
 }
-.chat-input-row input { flex: 1; border: 1px solid transparent; border-radius: 22px; padding: 11px 16px; font-size: 14.5px; outline: none; background: var(--glass-bg); color: var(--text); }
+.chat-input-row input { flex: 1; border: 1px solid transparent; border-radius: 24px; padding: 11px 16px; font-size: 14.5px; outline: none; background: var(--glass-bg); color: var(--text); }
 .chat-input-row input:focus { border-color: var(--primary); background: var(--glass-bg-strong); }
 .chat-input-row button { border: none; background: var(--primary); color: #fff; width: 44px; height: 44px; border-radius: 50%; font-size: 17px; flex: none; }
 .chat-input-row button:disabled { opacity: .5; }
@@ -480,7 +480,7 @@ body.sub-open #page-settings, body.sub-open .tabbar { visibility: hidden; }
 /* ============ v1.6.0 设置主菜单 + 全屏子页 ============ */
 .set-menu {
   background: var(--glass-bg);
-  border-radius: 18px; box-shadow: var(--glass-inset), var(--glass-shadow-soft);
+  border-radius: 28px; box-shadow: var(--glass-inset), var(--glass-shadow-soft);
   overflow: hidden;
 }
 .set-link { display: flex; align-items: center; gap: 12px; width: 100%; padding: 17px 16px; background: none; border: none; font-size: 15px; color: var(--text); text-align: left; }
@@ -517,7 +517,7 @@ body.sub-open #page-settings, body.sub-open .tabbar { visibility: hidden; }
 /* 课程卡片：左侧节次徽章 + 元信息网格 */
 .course-item { border-left: 3px solid var(--primary); }
 .course-badge {
-  flex-shrink: 0; width: 27px; height: 27px; border-radius: 9px;
+  flex-shrink: 0; width: 27px; height: 27px; border-radius: 12px;
   background: var(--primary-light); color: var(--primary);
   font-size: 12.5px; font-weight: 700; line-height: 27px; text-align: center;
   margin-top: 1px;
@@ -692,9 +692,9 @@ body.sub-open #page-settings, body.sub-open .tabbar { visibility: hidden; }
 
 /* v1.9.11：快速添加、空状态、Key 显隐、解析项编辑 */
 .quick-add { display: flex; gap: 8px; margin: 2px 0 14px; }
-.quick-add input { flex: 1; border: 1px solid transparent; border-radius: 14px; padding: 11px 15px; font-size: 14.5px; background: var(--glass-bg); color: var(--text); outline: none; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2); }
+.quick-add input { flex: 1; border: 1px solid transparent; border-radius: 24px; padding: 11px 15px; font-size: 14.5px; background: var(--glass-bg); color: var(--text); outline: none; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2); }
 .quick-add input:focus { border-color: var(--primary); background: var(--glass-bg-strong); box-shadow: 0 0 0 3px rgba(10,89,247,.08); }
-.quick-add-btn { flex: none; width: 46px; height: 46px; border: none; border-radius: 14px; background: var(--primary); color: #fff; font-size: 24px; line-height: 1; }
+.quick-add-btn { flex: none; width: 46px; height: 46px; border: none; border-radius: 24px; background: var(--primary); color: #fff; font-size: 24px; line-height: 1; }
 .quick-add-btn:active { background: var(--primary-dark); }
 .empty-state { text-align: center; padding: 42px 24px 50px; color: var(--text-sub); }
 .empty-ico { font-size: 42px; line-height: 1; margin-bottom: 14px; }
