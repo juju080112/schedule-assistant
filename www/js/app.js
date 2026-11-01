@@ -1330,7 +1330,7 @@ function scheduleCard(t, all) {
         div._swipeBlock = true;
       }
       if (e.cancelable) e.preventDefault();
-      dx = Math.max(-140, Math.min(140, mx));
+      dx = mx; /* 不设硬上限，卡片完全跟手 */
       div.style.transform = 'translateX(' + dx + 'px)';
       div.style.opacity = String(1 - Math.min(Math.abs(dx) / 260, .3));
     }, { passive: false });
