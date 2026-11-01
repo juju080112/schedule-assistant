@@ -1284,8 +1284,59 @@ function scheduleCard(t, all) {
   div.classList.add('clickable');
   div.addEventListener('click', (e) => {
     if (e.target.closest('.chk') || e.target.closest('.del')) return;
+    if (div._swipeBlock) { div._swipeBlock = false; return; }
     openDetail(t.id);
   });
+  /* v1.9.54：左/右划卡片直接标记完成 */
+  if (!t.done) {
+    let sx = 0, sy = 0, dx = 0, active = false, decided = false;
+    const THRESH = 72;
+    const finish = async () => {
+      if (!active) return;
+      active = false;
+      div.style.transition = 'transform .18s ease, opacity .18s ease';
+      if (Math.abs(dx) >= THRESH) {
+        const dir = dx > 0 ? 1 : -1;
+        div.style.transform = 'translateX(' + (dir * 420) + 'px)';
+        div.style.opacity = '0';
+        setTimeout(async () => {
+          setDone(t, true);
+          await cancelNotification(t);
+          if (t.courseKey) { try { window.CourseSync.scheduleCourseNotifications(); } catch (e) {} }
+          saveTodos(all); renderSchedule();
+          toast('已标记完成');
+        }, 160);
+      } else {
+        div.style.transform = '';
+        div.style.opacity = '';
+        setTimeout(() => { div.style.transition = ''; }, 200);
+      }
+      dx = 0;
+    };
+    div.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.chk') || e.target.closest('.del')) return;
+      active = true; decided = false; dx = 0;
+      sx = e.clientX; sy = e.clientY;
+      div.style.transition = 'none';
+      try { div.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    div.addEventListener('pointermove', (e) => {
+      if (!active) return;
+      const mx = e.clientX - sx, my = e.clientY - sy;
+      if (!decided) {
+        if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+        if (Math.abs(my) > Math.abs(mx)) { active = false; return; }
+        decided = true;
+        div._swipeBlock = true;
+      }
+      if (e.cancelable) e.preventDefault();
+      dx = Math.max(-140, Math.min(140, mx));
+      div.style.transform = 'translateX(' + dx + 'px)';
+      div.style.opacity = String(1 - Math.min(Math.abs(dx) / 260, .3));
+    }, { passive: false });
+    div.addEventListener('pointerup', finish);
+    div.addEventListener('pointercancel', finish);
+  }
   return div;
 }
 

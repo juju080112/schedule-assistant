@@ -191,6 +191,7 @@ textarea { resize: none; line-height: 1.6; }
 
 .list { display: flex; flex-direction: column; gap: 10px; }
 .card-item {
+  touch-action: pan-y;
   background: linear-gradient(152deg,
     rgba(255, 255, 255, .42) 0%,
     rgba(255, 255, 255, .24) 40%,
