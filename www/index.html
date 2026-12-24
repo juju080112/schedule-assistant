@@ -132,11 +132,12 @@
         <button class="set-link" data-sub="appearance" type="button"><span class="set-ico">🎨</span><span class="set-name">外观</span><span class="chev">›</span></button>
         <button class="set-link" data-sub="ai" type="button"><span class="set-ico">✨</span><span class="set-name">AI 配置</span><span class="chev">›</span></button>
         <button class="set-link" data-sub="course" type="button"><span class="set-ico">📚</span><span class="set-name">课表同步</span><span class="chev">›</span></button>
+        <button class="set-link" data-sub="cloud" type="button"><span class="set-ico">☁️</span><span class="set-name">云盘同步</span><span class="chev">›</span></button>
         <button class="set-link" data-sub="notify" type="button"><span class="set-ico">🔔</span><span class="set-name">通知与提醒</span><span class="chev">›</span></button>
         <button class="set-link" data-sub="guide" type="button"><span class="set-ico">📖</span><span class="set-name">使用指南</span><span class="chev">›</span></button>
         <button class="set-link" data-sub="data" type="button"><span class="set-ico">🗂️</span><span class="set-name">数据管理</span><span class="chev">›</span></button>
       </div>
-      <p class="version">日程助手 v1.9.55</p>
+      <p class="version">日程助手 v1.9.56</p>
     </div>
   </div>
 
@@ -304,6 +305,43 @@
           <button class="btn-danger" id="btnCourseClear" type="button">清除本地课表数据</button>
         </div>
       </div>
+      <div class="sub-pane" data-sub="cloud" hidden>
+        <div class="privacy-note">
+          <b>同步说明</b>
+          <p>开启后，你在手机上的日程新增、修改、完成、删除会自动生成 Markdown（.md）文件，写入科大云盘的「日程同步」资料库；电脑上打开官方「科大云盘」客户端把这个库同步到本地文件夹（例如 D:\日程同步），即可几秒内看到更新。</p>
+          <p>文件按「每天一个 .md」组织（内容为该天全部日程，含标题、起止时间、备注详情、教学周、提醒状态等），另附「未安排时间.md」与「已完成.md」。<b>手机为准、电脑只看</b>：电脑上的 .md 由手机数据自动刷新，手改会被覆盖。</p>
+          <p>安全边界：只上传日程本身的文字信息，不上传 AI 的 API Key、云盘密码或原始图片/附件；云盘 Token 只保存在手机本机，不写进任何 .md 文件。</p>
+        </div>
+        <div class="switch-row">
+          <div class="switch-label">
+            <b>自动同步到云盘</b>
+          </div>
+          <label class="switch"><input type="checkbox" id="csEnabled"><span class="slider"></span></label>
+        </div>
+
+        <div class="form-group">
+          <label>云盘 Token（只需粘贴一次）</label>
+          <input type="password" id="csToken" placeholder="粘贴云盘 Token" autocomplete="off">
+          <div style="display:flex;gap:10px;margin-top:10px">
+            <button class="btn-primary" id="csBtnSaveToken" type="button" style="flex:1;margin-top:0">保存并连接</button>
+            <button class="btn-ghost" id="csBtnTest" type="button" style="flex:1">测试连接</button>
+          </div>
+        </div>
+
+        <div id="csStatus" class="status"></div>
+        <div id="csStats" class="hint" style="font-size:13px;margin:6px 0 12px"></div>
+
+        <div class="form-group">
+          <button class="btn-primary" id="csBtnSyncNow" type="button">立即同步到云盘</button>
+        </div>
+
+        <div class="form-group">
+          <label>高级：资料库名称与服务器地址</label>
+          <input type="text" id="csRepoName" value="日程同步" placeholder="资料库名称（默认：日程同步）" style="margin-bottom:8px">
+          <input type="text" id="csBase" value="https://pan.ustc.edu.cn/seafile" placeholder="服务器 API 地址">
+          <div class="hint" style="font-size:12px;margin-top:6px">资料库不存在时点「保存并连接」会自动创建。本地修改约 2 秒后自动上传；前台每 15 秒检查一次未走保存入口的变动；回到 App 前台立即同步。</div>
+        </div>
+      </div>
       <div class="sub-pane" data-sub="notify" hidden>
         <div class="switch-row">
           <div class="switch-label">
@@ -407,6 +445,7 @@
   <script src="js/todo-utils.js" defer></script>
   <script src="js/app.js" defer></script>
   <script src="js/course.js" defer></script>
+  <script src="js/cloud-sync.js" defer></script>
   <!-- 背景裁剪（v1.9.22） -->
   <div id="cropMask" class="mask crop-mask" hidden>
     <div class="crop-sheet">

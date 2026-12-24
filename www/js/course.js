@@ -443,7 +443,7 @@
       changed = true;
     });
     if (changed) {
-      try { store.set('todos', kept); } catch (e) {}
+      try { if (typeof saveTodos === 'function') saveTodos(kept); else store.set('todos', kept); } catch (e) {}
       try { scheduleCourseNotifications(); } catch (e) {}
     }
     return changed;
@@ -458,7 +458,7 @@
     var limit = startOfDay(new Date()) - 7 * 86400000;
     var kept = todos.filter(function (t) { return !(t && t.courseKey && !t.done && t.due && t.due < limit); });
     if (kept.length === todos.length) return false;
-    try { store.set('todos', kept); } catch (e) {}
+    try { if (typeof saveTodos === 'function') saveTodos(kept); else store.set('todos', kept); } catch (e) {}
     return true;
   }
 
@@ -1230,7 +1230,7 @@
   function exportDiagnostics() {
     var p = coursePlugin();
     if (!p || !p.dumpDiagnostics) { toast('当前环境不支持导出诊断（需在 App 内运行）'); return; }
-    var payload = { exportedAt: new Date().toISOString(), appVersion: 'v1.9.55' };
+    var payload = { exportedAt: new Date().toISOString(), appVersion: 'v1.9.56' };
     try { payload.term = getTerm(); } catch (e) {}
     try { payload.courses = getList(); } catch (e) {}
     try { payload.syncedAt = getSyncAt() ? new Date(getSyncAt()).toISOString() : null; } catch (e) {}

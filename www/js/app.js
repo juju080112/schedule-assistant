@@ -571,6 +571,7 @@ function saveTodos(list) {
   try { store.set('todos', list); }
   catch (e) { toast('本地存储空间不足，原始来源可能未完整保存'); }
   refreshTodayBar();
+  try { if (window.CloudSync) window.CloudSync.onTodosSaved(); } catch (e) {}
 }
 
 /* ============ 工具 ============ */
@@ -1726,7 +1727,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /* 设置页：主菜单 → 全屏子页（v1.6.0） */
-const SUB_TITLES = { appearance: '外观', ai: 'AI 配置', course: '课表同步', notify: '通知与提醒', guide: '使用指南', data: '数据管理' };
+const SUB_TITLES = { appearance: '外观', ai: 'AI 配置', course: '课表同步', cloud: '云盘同步', notify: '通知与提醒', guide: '使用指南', data: '数据管理' };
 function openSettingsSub(key) {
   document.querySelectorAll('.sub-pane').forEach((p) => { p.hidden = p.dataset.sub !== key; });
   $('subTitle').textContent = SUB_TITLES[key] || '设置';
@@ -1736,6 +1737,9 @@ function openSettingsSub(key) {
   // v1.7.0：打开课表子页时刷新其状态与预览
   if (key === 'course' && window.CourseSync) {
     try { window.CourseSync.loadSettingsUI(); } catch (e) {}
+  }
+  if (key === 'cloud' && window.CloudSync) {
+    try { window.CloudSync.refreshSettingsUI(); } catch (e) {}
   }
   // v1.8.1：打开使用指南时做一次权限自检
   if (key === 'guide') refreshGuide();
@@ -1794,9 +1798,16 @@ $('btnClearData').onclick = async () => {
   for (const t of todos) await cancelNotification(t);
   // v1.7.0：课表数据与课程提醒一并清除
   try { if (window.CourseSync) window.CourseSync.purge(); } catch (e) {}
+  const _keepCsTok = localStorage.getItem('cloudSyncToken');
+  const _keepCsCfg = localStorage.getItem('cloudSyncMdConfig');
   localStorage.clear();
+  try {
+    if (_keepCsTok !== null) localStorage.setItem('cloudSyncToken', _keepCsTok);
+    if (_keepCsCfg !== null) localStorage.setItem('cloudSyncMdConfig', _keepCsCfg);
+  } catch (e) {}
   loadSettingsUI();
   renderSchedule();
+  try { if (window.CloudSync) window.CloudSync.onTodosSaved(); } catch (e) {}
   try { if (window.CourseSync) window.CourseSync.loadSettingsUI(); } catch (e) {}
   toast('已清空');
 };
