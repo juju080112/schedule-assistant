@@ -203,7 +203,8 @@
         if (p) {
           return {
             http: function (o) { return p.http(o); },
-            upload: function (o) { return p.upload(o); }
+            upload: function (o) { return p.upload(o); },
+            takeProvisionedToken: function () { return p.takeProvisionedToken(); }
           };
         }
       }
@@ -527,6 +528,15 @@
         $('csStats').textContent = '连接失败：' + (e && e.message ? e.message : e);
       }
     });
+    $('csBtnUsbImport').addEventListener('click', async function () {
+      await saveInputsToCfg();
+      var ok = await tryImportFromUsb();
+      if (!ok) {
+        var st = readStats();
+        if (!getToken()) { st.lastError = '未发现电脑通过数据线传入的 Token 文件（电脑需先运行导入脚本）'; writeStats(st); refreshSettingsUI(); }
+        else if (root.toast) root.toast('没有新的 USB Token 文件');
+      }
+    });
     $('csBtnSyncNow').addEventListener('click', async function () {
       await saveInputsToCfg();
       var btn = $('csBtnSyncNow');
@@ -542,9 +552,32 @@
     });
   }
 
+  async function tryImportFromUsb() {
+    var tr = getTransport();
+    if (!tr || !tr.takeProvisionedToken) return false;
+    try {
+      var r = await tr.takeProvisionedToken();
+      if (r && r.found && r.token) {
+        setToken(String(r.token).trim());
+        var c = readCfg();
+        c.enabled = true;
+        if (!c.base) c.base = DEFAULT_BASE;
+        if (!c.repoName) c.repoName = DEFAULT_REPO;
+        writeCfg(c);
+        var st = readStats(); st.lastError = ''; writeStats(st);
+        refreshSettingsUI();
+        try { await syncNow(); } catch (e) { if (root.toast) root.toast('Token 已导入，首次同步未完成：' + (e && e.message ? e.message : e), 3500); return true; }
+        if (root.toast) root.toast('已自动从电脑导入云盘凭证并开始同步到「' + c.repoName + '」', 3500);
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
   function init() {
     bindUI();
     refreshSettingsUI();
+    setTimeout(function () { tryImportFromUsb(); }, 800);
     setInterval(function () {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       scheduleAuto(50);
@@ -562,6 +595,7 @@
     setTransport: function (t) { transportOverride = t; },
     refreshSettingsUI: refreshSettingsUI,
     onTodosSaved: function () { scheduleAuto(2000); },
+    tryImportFromUsb: tryImportFromUsb,
     renderMarkdownFiles: renderMarkdownFiles,
     sha1Text: sha1Text,
     isManagedFileName: isManagedFileName,

@@ -133,6 +133,37 @@ public class CloudHttpPlugin extends Plugin {
         }).start();
     }
 
+    /**
+     * USB 配网式导入：电脑脚本把 token 写到 getExternalFilesDir(null)/cloud_token.txt，
+     * App 读取后立即删除该文件，只把 token 交给 JS 存入本机 localStorage。
+     * 不打印内容、不写日志，token 不经过命令行参数。
+     */
+    @PluginMethod
+    public void takeProvisionedToken(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("found", false);
+        java.io.File dir = getContext().getExternalFilesDir(null);
+        if (dir == null) { call.resolve(ret); return; }
+        java.io.File f = new java.io.File(dir, "cloud_token.txt");
+        if (!f.exists()) { call.resolve(ret); return; }
+        try {
+            InputStream is = new java.io.FileInputStream(f);
+            byte[] buf = new byte[1024];
+            int n = 0, r;
+            while (n < buf.length && (r = is.read(buf, n, buf.length - n)) != -1) n += r;
+            is.close();
+            String text = new String(buf, 0, n, StandardCharsets.UTF_8).trim();
+            f.delete();
+            if (text.matches("[0-9A-Za-z]{20,64}")) {
+                ret.put("found", true);
+                ret.put("token", text);
+            }
+        } catch (Exception ignored) {
+            try { f.delete(); } catch (Exception ignored2) {}
+        }
+        call.resolve(ret);
+    }
+
     private static void writeUtf8(ByteArrayOutputStream out, String s) throws Exception {
         out.write(s.getBytes(StandardCharsets.UTF_8));
     }
