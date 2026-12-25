@@ -72,33 +72,15 @@ function saveBgConfig() {
   catch (e) { toast('背景设置保存失败'); return false; }
 }
 async function applyBackground() {
+  /* v1.9.62：壁纸系统停用，固定简约浅灰白纯色背景（旧壁纸配置不读取、不播放视频） */
   const b = document.body;
+  b.dataset.bg = '';
+  b.style.removeProperty('--bg-image');
+  b.style.removeProperty('--bg-scrim-alpha');
   const wrap = $('bgVideoWrap');
   const v = $('bgVideo');
-  b.style.setProperty('--bg-scrim-alpha', String((100 - bgConfig.strength) / 100 * 0.85));
-  if (bgConfig.image) {
-    b.dataset.bg = 'image';
-    b.style.setProperty('--bg-image', 'url("' + bgConfig.image + '")');
-    if (wrap) wrap.hidden = true;
-    if (v) v.pause();
-    return;
-  }
-  if (bgConfig.video) {
-    const url = await ensureBgVideo();
-    if (url) {
-      b.dataset.bg = 'video';
-      b.style.removeProperty('--bg-image');
-      if (wrap) wrap.hidden = false;
-      if (v) { applyVideoCrop(); v.play().catch(() => {}); }
-      return;
-    }
-    bgConfig.video = '';
-    saveBgConfig();
-  }
-  b.dataset.bg = 'default';
-  b.style.removeProperty('--bg-image');
   if (wrap) wrap.hidden = true;
-  if (v) v.pause();
+  if (v) { try { v.pause(); v.removeAttribute('src'); } catch (e) {} }
 }
 function renderBackgroundUI() {
   const hasImg = !!bgConfig.image;
@@ -1292,8 +1274,10 @@ function scheduleCard(t, all) {
       </div>
       <button class="del">✕</button>`;
   const curBucket = todoBucketOf(t);
+  const stateLabels = { unstarted: '移回未开始', unfinished: '标为未完成', done: '标为完成' };
   div.querySelectorAll('.st-btn').forEach((btn) => {
-    if (btn.dataset.b === curBucket) btn.classList.add('cur');
+    if (btn.dataset.b === curBucket) { btn.remove(); return; }
+    btn.textContent = stateLabels[btn.dataset.b] || btn.textContent;
     btn.onclick = async (e) => {
       e.stopPropagation();
       const b = btn.dataset.b;
@@ -2313,7 +2297,8 @@ function setDetailMode(mode) {
   const parsed = mode === 'parsed';
   $('detailTitle').textContent = parsed ? '编辑解析项' : '详情';
   $('dSave').textContent = '保存修改';
-  $('dToggleDone').hidden = parsed;
+  $('dToggleDone').hidden = true;
+  const dbg = $('dBucketGroup'); if (dbg) dbg.hidden = parsed;
   $('dDelete').parentElement.hidden = parsed;
   const sg = $('dSrcGroup');
   if (sg) sg.hidden = true;
@@ -2366,6 +2351,7 @@ function openDetail(id) {
   $('dCreated').textContent = fmtDate(t.createdAt);
   $('dToggleDone').textContent = t.done ? '标记为未完成' : '标记完成';
   $('dToggleDone').className = t.done ? 'btn-primary' : 'btn-ghost';
+  refreshDetailBucketSeg(t);
   setRemindHint(!!t.due, !!t.remind, false);
   /* v1.8.7：有原始来源（粘贴的文字 / 图片 / 文件）时显示查看入口 */
   const sg = $('dSrcGroup');
@@ -2474,6 +2460,22 @@ $('dSave').onclick = async () => {
   renderSchedule();
   toast('已保存');
 };
+
+function refreshDetailBucketSeg(t) {
+  const cur = todoBucketOf(t);
+  document.querySelectorAll('#dBucketSeg .seg-btn').forEach((b) => b.classList.toggle('cur', b.dataset.b === cur));
+}
+document.querySelectorAll('#dBucketSeg .seg-btn').forEach((b) => {
+  b.addEventListener('click', async () => {
+    if (detailId == null) return;
+    const target = getTodos().find((x) => x.id === detailId);
+    if (!target) return;
+    const bb = b.dataset.b;
+    const r = await applyTodoBucket(target, bb);
+    refreshDetailBucketSeg(r);
+    toast(bb === 'done' ? '已移到「已完成」' : bb === 'unfinished' ? '已移到「未完成」' : '已移回「未开始」');
+  });
+});
 
 $('dToggleDone').onclick = async () => {
   if (detailId == null) return;
@@ -2874,7 +2876,8 @@ const GlassFX = (() => {
     /* 字体/布局稳定后再校准一次尺寸 */
     setTimeout(refreshAll, 400);
   }
-  return { init, refreshHeader, refreshAll, refreshChips, refreshCards, refreshSurfaces };
+  const noop = function () {};
+  return { init: noop, refreshHeader: noop, refreshAll: noop, refreshChips: noop, refreshCards: noop, refreshSurfaces: noop };
 })();
 window.GlassFX = GlassFX;
 

@@ -801,3 +801,246 @@ body[data-bg="video"] #doneBlock .date-head { color: var(--text); }
 }
 .crop-tools { width: 100%; display: flex; gap: 10px; }
 .crop-tool { flex: 1; border: none; background: rgba(255, 255, 255, .16); color: #fff; border-radius: 12px; padding: 11px; font-size: 14px; }
+
+
+/* =====================================================================
+   简约风格（Minimalist）v1.9.62 —— 去壁纸、去液态玻璃折射、统一浅灰白底与白卡
+   ===================================================================== */
+:root {
+  --bg: #F6F7F9;
+  --card: #FFFFFF;
+  --text: #111111;
+  --text-sub: #5F6672;
+  --border: #E8EAEF;
+  --primary: #2563EB;
+  --primary-dark: #1D4ED8;
+  --primary-light: #EFF6FF;
+  --radius: 16px;
+  --glass-bg: #FFFFFF;
+  --glass-bg-strong: #FFFFFF;
+  --glass-card: #FFFFFF;
+  --glass-header: #F6F7F9;
+  --glass-tab: #FFFFFF;
+  --glass-sheet: #FFFFFF;
+  --glass-bg-strong: #FFFFFF;
+  --glass-inset: none;
+  --glass-shadow: none;
+  --glass-shadow-soft: none;
+  --glass-blur: none;
+}
+
+html, body {
+  background-color: #F6F7F9 !important;
+  background-image: none !important;
+  color: #111111;
+}
+body { padding-bottom: calc(70px + env(safe-area-inset-bottom, 0px)); }
+.bg-video-wrap, #bgVideoWrap { display: none !important; }
+.lg-warp, .lg-tint, .lg-snapshot { display: none !important; }
+
+/* 顶栏：纯色大标题 + 文字下划线式栏目切换 */
+.header {
+  background: #F6F7F9 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  border-bottom: 1px solid #ECEEF2;
+  padding: calc(var(--status-bar) + 6px) 20px 0 !important;
+}
+.header h1 { font-size: 28px; font-weight: 700; color: #111 !important; text-shadow: none !important; letter-spacing: 0; }
+.header .sub { color: #6B7280 !important; font-weight: 400; }
+.header-action {
+  background: #FFFFFF !important; border: 1px solid #E5E8EC !important;
+  color: #222 !important; border-radius: 8px !important; box-shadow: none !important;
+  padding: 6px 12px !important; bottom: 14px;
+}
+#scheduleSub .sheet-header, #settingsSub .sheet-header { background: transparent !important; }
+
+.sch-tabs {
+  display: flex; gap: 26px; margin-top: 14px; padding: 0;
+  background: transparent !important; box-shadow: none !important; border-radius: 0 !important;
+}
+.sch-tab {
+  flex: none; position: relative; background: transparent !important; border: none !important;
+  color: #8B929E !important; font-size: 15px; font-weight: 500; padding: 8px 0 12px !important;
+  border-radius: 0 !important; box-shadow: none !important;
+}
+.sch-tab.active { color: #111111 !important; font-weight: 600; background: transparent !important; box-shadow: none !important; }
+.sch-tab.active::after {
+  content: ''; position: absolute; left: 50%; bottom: -1px; transform: translateX(-50%);
+  width: 24px; height: 2.5px; border-radius: 2px; background: #2563EB;
+}
+.sch-cnt { font-size: 12px; color: #9AA1AC; margin-left: 1px; }
+.sch-tab.active .sch-cnt { color: #2563EB; opacity: 1; }
+
+/* 内容区与分组标题 */
+.content { padding: 14px 16px 28px; }
+.date-head, #scheduleList .date-head, #doneBlock .date-head {
+  background: transparent !important; color: #6B7280 !important; box-shadow: none !important;
+  font-size: 13px; font-weight: 600; margin: 16px 2px 8px !important; border: none !important; backdrop-filter: none !important;
+}
+.date-head:first-child { margin-top: 4px !important; }
+.done-tip { color: #6B7280; font-size: 12px; margin: 4px 0 10px; }
+.list { gap: 10px; }
+
+/* 日程卡片：纯白细边，文字纯黑，过期红字 */
+.card-item, .card-item.done {
+  background: #FFFFFF !important;
+  border: 1px solid #E9ECF1 !important;
+  border-radius: 16px !important;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, .03) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  padding: 14px 14px 14px 15px !important;
+  gap: 12px !important;
+}
+.card-item .title, .card-item .meta { color: #000 !important; text-shadow: none !important; }
+.card-item .title { font-size: 15.5px; font-weight: 500; line-height: 1.45; }
+.card-item .meta { font-size: 12.5px; margin-top: 4px; line-height: 1.45; }
+.card-item.done .title { color: #000 !important; text-decoration: line-through; font-weight: 400; }
+.card-item.overdue .title, .card-item.overdue .meta { color: #D54941 !important; }
+.chk { width: 22px !important; height: 22px !important; border: 1.5px solid #C6CCD6 !important; background: #FFFFFF !important; margin-top: 2px; }
+.chk.checked { background: #2563EB !important; border-color: #2563EB !important; }
+.del { color: #B4BAC4 !important; font-size: 16px !important; padding: 2px 4px !important; }
+
+.state-row { display: flex; gap: 8px; margin-top: 10px; justify-content: flex-start; }
+.st-btn {
+  flex: none; padding: 4px 10px; font-size: 12px; line-height: 1.3;
+  background: #F3F4F6 !important; color: #222222 !important;
+  border: none !important; border-radius: 8px !important; font-weight: 400 !important;
+}
+.st-btn:active { background: #E5E7EB !important; }
+
+/* 快速添加 */
+.quick-add { margin: 0 0 12px; gap: 8px; }
+.quick-add input, textarea, input[type=text], input[type=password], input[type=datetime-local], select {
+  background: #FFFFFF !important; border: 1px solid #E5E8EC !important;
+  border-radius: 12px !important; box-shadow: none !important; color: #111 !important;
+}
+textarea:focus, input:focus, select:focus, .quick-add input:focus {
+  border-color: #2563EB !important; box-shadow: none !important; background: #FFFFFF !important;
+}
+.quick-add input { padding: 11px 14px !important; border-radius: 12px !important; }
+.quick-add-btn { width: 44px !important; height: 44px !important; border-radius: 12px !important; background: #2563EB !important; box-shadow: none !important; font-size: 22px !important; font-weight: 400; }
+
+/* 按钮统一扁平简约 */
+.btn-primary {
+  border-radius: 12px !important; background: #2563EB !important; color: #FFFFFF !important;
+  box-shadow: none !important; letter-spacing: 0 !important; font-size: 15px !important; font-weight: 600;
+  padding: 13px 14px !important; margin-top: 12px;
+}
+.btn-primary:active { background: #1D4ED8 !important; transform: none !important; }
+.btn-ghost, .sheet .btn-ghost, .btn-icon {
+  background: #FFFFFF !important; color: #222222 !important; border: 1px solid #E5E8EC !important;
+  border-radius: 12px !important; box-shadow: none !important; backdrop-filter: none !important;
+  font-weight: 500 !important;
+}
+.btn-danger { border-radius: 12px !important; background: #FEF2F2 !important; color: #D54941 !important; font-weight: 500 !important; }
+
+/* 空状态 */
+.empty-ico { font-size: 30px !important; opacity: .55; }
+.empty-title { color: #111 !important; }
+
+/* 底部导航：贴底纯白扁平栏，去掉流光与玻璃 */
+.tabbar {
+  left: 0 !important; right: 0 !important; bottom: 0 !important;
+  height: calc(60px + env(safe-area-inset-bottom, 0px)) !important;
+  padding: 4px 6px env(safe-area-inset-bottom, 0px) !important;
+  border-radius: 0 !important;
+  background: #FFFFFF !important;
+  border-top: 1px solid #E8EAEF !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  overflow: visible !important;
+  transform: none !important;
+}
+.tabbar::before { display: none !important; animation: none !important; }
+.tab {
+  border-radius: 10px !important; background: none !important; box-shadow: none !important;
+  color: #8A9099 !important; text-shadow: none !important; font-size: 11px !important; gap: 3px;
+}
+.tab::before { display: none !important; }
+.tab .tab-icon, .tab .tab-icon svg { color: #8A9099 !important; transform: none !important; width: 22px; height: 22px; }
+.tab.active, .tab.active .tab-icon { color: #2563EB !important; font-weight: 600; }
+
+/* 设置列表与分组：白卡细线 iOS 风 */
+.set-menu, .set-group, .course-bar, .result-card, .ct-card {
+  background: #FFFFFF !important; border: 1px solid #ECEEF2 !important;
+  border-radius: 14px !important; box-shadow: none !important;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+}
+.set-link { background: #FFFFFF !important; color: #111 !important; padding: 15px 16px !important; box-shadow: none !important; border-bottom: none; }
+.set-link + .set-link { border-top: 1px solid #F1F3F6 !important; }
+.set-link:active { background: #F7F8FA !important; }
+.set-link .set-ico { font-size: 17px !important; }
+.set-link .set-name { font-weight: 500 !important; color: #111; }
+.set-link .chev { color: #B0B6C0 !important; }
+.set-link[data-sub="appearance"] { display: none !important; } /* 壁纸系统已停用，隐藏外观入口 */
+.form-group label { color: #222 !important; }
+.form-group .hint, .hint, .sheet .hint { color: #6B7280 !important; opacity: 1 !important; }
+.privacy-note { background: #F3F4F6 !important; border: 1px solid #E8EAEF !important; border-radius: 12px !important; }
+.privacy-note b, .privacy-title { color: #333 !important; }
+.privacy-note p { color: #444 !important; }
+
+/* 弹窗与设置子页：纯白无磨砂 */
+.mask, #detailMask { background: rgba(15, 23, 42, .3) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+#settingsSub { background: #F6F7F9 !important; backdrop-filter: none !important; }
+#settingsSub .sheet { background: #F6F7F9 !important; border-radius: 0 !important; }
+.sheet {
+  background: #FFFFFF !important; border-radius: 20px 20px 0 0 !important;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, .08) !important;
+}
+.sheet-header, #detailMask .sheet-header, #settingsSub .sheet-header {
+  background: transparent !important; backdrop-filter: none !important;
+}
+.sheet-header h3 { color: #111 !important; font-size: 19px !important; }
+.sub-back { background: transparent !important; color: #111 !important; box-shadow: none !important; border: none !important; font-size: 24px; }
+
+.seg-group { display: flex; gap: 0; background: #F1F3F6; border-radius: 11px; padding: 3px; }
+.seg-btn { flex: 1; border: none; background: transparent; color: #5F6672; font-size: 13.5px; padding: 8px 0; border-radius: 9px; font-family: inherit; font-weight: 500; }
+.seg-btn.cur { background: #FFFFFF; color: #111111; font-weight: 600; box-shadow: 0 1px 3px rgba(0, 0, 0, .08); }
+
+/* AI 助手聊天气泡与输入栏 */
+.msg { border-radius: 16px !important; box-shadow: none !important; border: none !important; }
+.msg.user { background: #2563EB !important; color: #FFFFFF !important; box-shadow: none !important; }
+.msg.ai { background: #FFFFFF !important; color: #111111 !important; border: 1px solid #ECEEF2 !important; box-shadow: none !important; }
+.chat-input-row input { background: #FFFFFF !important; border: 1px solid #E5E8EC !important; border-radius: 12px !important; box-shadow: none !important; }
+.chat-input-row button { background: #2563EB !important; border-radius: 12px !important; }
+.course-bar-info span { color: #6B7280 !important; }
+
+/* v1.9.62 细节微调：详情底弹层圆角浮起、去顶部大白板 */
+#detailMask .sheet {
+  border-radius: 22px 22px 0 0 !important;
+  margin-top: calc(var(--status-bar) + 10px) !important;
+  height: calc(100% - var(--status-bar) - 10px) !important;
+}
+#detailMask .sheet-header { padding-top: 14px !important; padding-bottom: 10px !important; }
+#detailMask .sheet { padding-top: 0 !important; }
+
+/* v1.9.62 细节修正：详情关闭按钮归位、AI 输入栏扁平贴底、新对话按钮统一 */
+#detailMask .sheet-header { display: flex !important; align-items: center !important; justify-content: space-between !important; }
+#detailClose {
+  position: static !important; width: 30px !important; height: 30px !important;
+  background: transparent !important; color: #9AA1AC !important; border: none !important;
+  box-shadow: none !important; font-size: 20px !important; line-height: 1 !important; padding: 0 !important;
+}
+.chat-clear {
+  background: #FFFFFF !important; border: 1px solid #E5E8EC !important; border-radius: 8px !important;
+  box-shadow: none !important; color: #222222 !important; right: 20px !important; bottom: 12px !important;
+  font-size: 12px !important; padding: 6px 12px !important;
+}
+#page-chat .header { padding-bottom: 12px !important; }
+#page-chat.active { height: 100vh !important; }
+.chat-list { padding: 6px 14px 130px !important; }
+.chat-input-row {
+  left: 0 !important; right: 0 !important;
+  bottom: calc(60px + env(safe-area-inset-bottom, 0px)) !important;
+  background: #FFFFFF !important; border: none !important; border-top: 1px solid #ECEEF2 !important;
+  border-radius: 0 !important; box-shadow: none !important;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  padding: 8px 12px !important; gap: 8px !important;
+}
+.chat-input-row input { border-radius: 10px !important; padding: 10px 12px !important; }
+.chat-input-row button { width: 40px !important; height: 40px !important; border-radius: 10px !important; }
