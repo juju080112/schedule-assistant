@@ -406,6 +406,9 @@ body.sub-open #page-settings, body.sub-open .tabbar { visibility: hidden; }
 #unschedBlock, #doneBlock { margin-top: 6px; }
 /* 已完成区右上角「一键清理」（v1.8.11，替换原展开/收起） */
 .done-clear { float: right; border: none; background: none; color: var(--danger); font-size: 12px; padding: 0 2px; font-weight: 500; }
+.done-tip { font-size: 11.5px; color: #333; margin: 2px 0 8px; line-height: 1.45; }
+.reopen-btn { margin-top: 8px; border: 1px solid var(--primary); background: rgba(255, 255, 255, .55); color: var(--primary); font-size: 12px; font-weight: 500; padding: 5px 12px; border-radius: 16px; font-family: inherit; }
+.reopen-btn:active { background: rgba(255, 255, 255, .85); }
 
 /* 设置页分组折叠（v1.3.0） */
 .set-group { background: var(--glass-bg); border-radius: var(--radius); box-shadow: var(--glass-inset), var(--glass-shadow-soft); margin-top: 12px; overflow: hidden; }

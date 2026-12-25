@@ -553,6 +553,22 @@ function setDone(t, done) {
   t.done = !!done;
   t.doneAt = t.done ? Date.now() : null;
 }
+/* v1.9.59：标记完成/恢复未完成统一入口，保证取消与恢复本地提醒、课程提醒一致 */
+async function applyTodoDone(t, done) {
+  const list = getTodos();
+  const target = list.find((x) => x.id === t.id) || t;
+  const next = !!done;
+  await cancelNotification(target);
+  target.notifyId = null;
+  setDone(target, next);
+  if (!target.done && target.remind && target.due && target.due > Date.now() && !target.courseKey) {
+    target.notifyId = await scheduleNotification(target);
+  }
+  if (target.courseKey) { try { window.CourseSync.scheduleCourseNotifications(); } catch (e) {} }
+  saveTodos(list);
+  renderSchedule();
+  return target;
+}
 /* 清理：已完成超过 24 小时的日程，其原始来源（文字/图片/文件）自动删除，避免越占越多。
    未完成则一直保留；误点完成后 24 小时内取消完成，来源仍在。 */
 function purgeOldSources() {
@@ -1260,14 +1276,19 @@ function scheduleCard(t, all) {
         <div class="title">${escapeHtml(t.title)}</div>
         ${t.detail ? `<div class="meta">${escapeHtml(t.detail)}</div>` : ''}
         ${t.due ? `<div class="meta">⏰ ${fmtDate(t.due)}${overdue ? '（已过时）' : ''}${t.done ? '' : notifyTxt}</div>` : ''}
+        ${t.done ? '<button class="reopen-btn" type="button">标记为未完成</button>' : ''}
       </div>
       <button class="del">✕</button>`;
   div.querySelector('.chk').onclick = async () => {
-    setDone(t, !t.done);
-    if (t.done) await cancelNotification(t);
-    /* 课程日程：完成状态变化 → 让原生重排提醒（完成的节次会被跳过） */
-    if (t.courseKey) { try { window.CourseSync.scheduleCourseNotifications(); } catch (e) {} }
-    saveTodos(all); renderSchedule();
+    const next = !t.done;
+    await applyTodoDone(t, next);
+    if (!next) toast('已标记为未完成');
+  };
+  const reopenBtn = div.querySelector('.reopen-btn');
+  if (reopenBtn) reopenBtn.onclick = async (e) => {
+    e.stopPropagation();
+    await applyTodoDone(t, false);
+    toast('已标记为未完成');
   };
   div.querySelector('.del').onclick = async () => {
     if (!confirm(t.courseKey ? '确定删除这一天的这节课吗？删除后不会再生成。' : '确定删除这一项吗？')) return;
@@ -1284,38 +1305,36 @@ function scheduleCard(t, all) {
   };
   div.classList.add('clickable');
   div.addEventListener('click', (e) => {
-    if (e.target.closest('.chk') || e.target.closest('.del')) return;
+    if (e.target.closest('.chk') || e.target.closest('.del') || e.target.closest('.reopen-btn')) return;
     if (div._swipeBlock) { div._swipeBlock = false; return; }
     openDetail(t.id);
   });
-  /* v1.9.54：左/右划卡片直接标记完成 */
-  if (!t.done) {
+  /* v1.9.54 左/右划标记完成；v1.9.59 已完成卡片左/右划恢复为未完成（双向对称） */
+  {
     let sx = 0, sy = 0, dx = 0, active = false, decided = false;
     const THRESH = 72;
-    const finish = async () => {
+    const finish = () => {
       if (!active) return;
       active = false;
       div.style.transition = 'transform .18s ease, opacity .18s ease';
-      if (Math.abs(dx) >= THRESH) {
+      if (decided && Math.abs(dx) >= THRESH) {
         const dir = dx > 0 ? 1 : -1;
+        const toDone = !t.done;
         div.style.transform = 'translateX(' + (dir * 420) + 'px)';
         div.style.opacity = '0';
         setTimeout(async () => {
-          setDone(t, true);
-          await cancelNotification(t);
-          if (t.courseKey) { try { window.CourseSync.scheduleCourseNotifications(); } catch (e) {} }
-          saveTodos(all); renderSchedule();
-          toast('已标记完成');
+          await applyTodoDone(t, toDone);
+          toast(toDone ? '已标记完成' : '已标记为未完成');
         }, 160);
       } else {
         div.style.transform = '';
         div.style.opacity = '';
         setTimeout(() => { div.style.transition = ''; }, 200);
       }
-      dx = 0;
+      dx = 0; decided = false;
     };
     div.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('.chk') || e.target.closest('.del')) return;
+      if (e.target.closest('.chk') || e.target.closest('.del') || e.target.closest('.reopen-btn')) return;
       active = true; decided = false; dx = 0;
       sx = e.clientX; sy = e.clientY;
       div.style.transition = 'none';
@@ -2322,6 +2341,7 @@ function openDetail(id) {
   $('dDue').value = tsToLocalInput(t.due);
   $('dCreated').textContent = fmtDate(t.createdAt);
   $('dToggleDone').textContent = t.done ? '标记为未完成' : '标记完成';
+  $('dToggleDone').className = t.done ? 'btn-primary' : 'btn-ghost';
   setRemindHint(!!t.due, !!t.remind, false);
   /* v1.8.7：有原始来源（粘贴的文字 / 图片 / 文件）时显示查看入口 */
   const sg = $('dSrcGroup');
@@ -2436,11 +2456,10 @@ $('dToggleDone').onclick = async () => {
   const todos = getTodos();
   const t = todos.find((x) => x.id === detailId);
   if (!t) return closeDetail();
-  setDone(t, !t.done);
-  if (t.done) await cancelNotification(t);
-  saveTodos(todos);
+  const next = !t.done;
+  await applyTodoDone(t, next);
   closeDetail();
-  renderSchedule();
+  toast(next ? '已标记完成' : '已标记为未完成');
 };
 
 $('dDelete').onclick = async () => {
