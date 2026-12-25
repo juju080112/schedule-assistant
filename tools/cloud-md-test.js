@@ -20,7 +20,7 @@ for (const s of samples) {
 
 // 2. 受管理文件名白名单
 ok(CS.isManagedFileName('2026-12-24.md'), 'date md should be managed');
-ok(CS.isManagedFileName('未安排时间.md') && CS.isManagedFileName('已完成.md'), 'special md should be managed');
+ok(CS.isManagedFileName('未安排时间.md') && CS.isManagedFileName('已完成.md') && CS.isManagedFileName('未完成.md'), 'special md should be managed');
 ok(!CS.isManagedFileName('我的笔记.md'), 'user md must NOT be managed');
 ok(!CS.isManagedFileName('2026-1-2.md'), 'unpadded date must NOT be managed');
 ok(!CS.isManagedFileName('2026-12-24.md.bak'), 'bak must NOT be managed');
@@ -53,7 +53,9 @@ ok(Object.prototype.hasOwnProperty.call(files, yestName), 'yesterday overdue md 
 ok(Object.prototype.hasOwnProperty.call(files, tomName), 'tomorrow md exists');
 ok(Object.prototype.hasOwnProperty.call(files, '未安排时间.md'), 'unscheduled md exists');
 ok(Object.prototype.hasOwnProperty.call(files, '已完成.md'), 'done md exists');
-ok(Object.keys(files).length === 5, 'exact 5 files, got: ' + Object.keys(files).join(','));
+ok(Object.keys(files).length === 6, 'exact 6 files (incl. 未完成.md), got: ' + Object.keys(files).join(','));
+ok(files['未完成.md'].includes('数学分析复习') && files['未完成.md'].includes('无时间的待办') && !files['未完成.md'].includes('今天早上已完成的事'), '未完成.md aggregates all undone items and excludes done');
+ok(files['未完成.md'].includes('昨天已过期的课程不该出现'), '未完成.md includes overdue unfinished items (all !done)');
 
 const todayMd = files[todayName];
 ok(todayMd.includes('第 18 周'), 'today header includes weekNo');
@@ -79,6 +81,7 @@ ok(Object.keys(CS.renderMarkdownFiles([], now)).length === 0, 'empty todos -> ze
 // 同一天所有项完成 -> 该天日期 md 不再生成
 const onlyDoneToday = [{ id: 99, title: '唯一一项', due: at(0, 9, 0), done: true, doneAt: now }];
 ok(!Object.prototype.hasOwnProperty.call(CS.renderMarkdownFiles(onlyDoneToday, now), todayName), 'day with only done items has no active day md');
+ok(!Object.prototype.hasOwnProperty.call(CS.renderMarkdownFiles(onlyDoneToday, now), '未完成.md'), 'no 未完成.md when zero unfinished items');
 
 console.log('PASS initial ' + pass + ' sync assertions');
 
@@ -131,16 +134,16 @@ console.log('PASS initial ' + pass + ' sync assertions');
   CS.setEnabled(true);
   CS.onTodosSaved();
   await new Promise(r => setTimeout(r, 2500));
-  assert2(uploadLog.length === 1, 'initial auto upload should run once without clicking manual button, got ' + JSON.stringify(uploadLog) + ' stats=' + localStorage.getItem('cloudSyncMdStats'));
+  assert2(uploadLog.length === 2, 'initial auto upload should upload day md + 未完成.md without manual button, got ' + JSON.stringify(uploadLog) + ' stats=' + localStorage.getItem('cloudSyncMdStats'));
   assert2(JSON.parse(localStorage.getItem('cloudSyncMdConfig')).enabled === true, 'enabled must persist in localStorage');
-  assert2(Object.keys(fakeCloud).length === 1, '1 file on fake cloud');
+  assert2(Object.keys(fakeCloud).length === 2, '2 files on fake cloud (day md + 未完成.md)');
 
   uploadLog.length = 0;
   items = [Object.assign({}, items[0], { detail: '改过的备注XYZ' })];
   CS.onTodosSaved();
   await new Promise(r => setTimeout(r, 2500));
-  assert2(uploadLog.length === 1, 'editing item should auto upload exactly 1 changed file, got ' + JSON.stringify(uploadLog));
-  assert2(Object.values(fakeCloud)[0].content.includes('改过的备注XYZ'), 'auto uploaded content must include edited detail');
+  assert2(uploadLog.length === 2, 'editing item should auto upload the 2 changed files (day md + 未完成.md), got ' + JSON.stringify(uploadLog) + ' stats=' + localStorage.getItem('cloudSyncMdStats'));
+  assert2(Object.values(fakeCloud).every(f => f.content.includes('改过的备注XYZ')), 'auto uploaded content must include edited detail in both files');
 
   uploadLog.length = 0;
   CS.onTodosSaved();

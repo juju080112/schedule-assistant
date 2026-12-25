@@ -17,6 +17,7 @@
   var DEFAULT_REPO = '日程同步';
   var FILE_UNSCHED = '未安排时间.md';
   var FILE_DONE = '已完成.md';
+  var FILE_UNDONE = '未完成.md';
   var DATE_FILE_RE = /^\d{4}-\d{2}-\d{2}\.md$/;
 
   function pad2(n) { return String(n).padStart(2, '0'); }
@@ -47,7 +48,7 @@
   }
 
   function isManagedFileName(name) {
-    return typeof name === 'string' && (DATE_FILE_RE.test(name) || name === FILE_UNSCHED || name === FILE_DONE);
+    return typeof name === 'string' && (DATE_FILE_RE.test(name) || name === FILE_UNSCHED || name === FILE_DONE || name === FILE_UNDONE);
   }
 
   function itemBlock(t, index, now) {
@@ -103,6 +104,13 @@
       if ((b.createdAt || 0) !== (a.createdAt || 0)) return (b.createdAt || 0) - (a.createdAt || 0);
       return String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN');
     });
+    var undone = todos.filter(function (t) { return t && !t.done; }).sort(function (a, b) {
+      var ha = a.due ? 1 : 0, hb = b.due ? 1 : 0;
+      if (ha !== hb) return hb - ha;
+      var sa = a.due || a.createdAt || 0, sb = b.due || b.createdAt || 0;
+      if (sa !== sb) return sa - sb;
+      return String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN');
+    });
     var done = todos.filter(function (t) { return t && t.done; }).sort(function (a, b) {
       var ha = a.due ? 1 : 0, hb = b.due ? 1 : 0;
       if (ha !== hb) return hb - ha;
@@ -138,6 +146,7 @@
       var body = items.map(function (t, i) { return itemBlock(t, i, now); }).join('\n\n');
       out[fname] = head + '\n\n' + sub + '\n\n' + note + '\n\n---\n\n' + body + '\n';
     }
+    specialFile(FILE_UNDONE, '未完成', '全部未完成事项汇总', undone);
     specialFile(FILE_UNSCHED, '未安排时间', '未安排时间的待办事项', unsched);
     specialFile(FILE_DONE, '已完成', '已完成事项', done);
     return out;
