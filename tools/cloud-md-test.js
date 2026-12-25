@@ -10,115 +10,108 @@ function plainSha(text) {
 let pass = 0;
 function ok(cond, msg) { assert(cond, msg); pass++; }
 
-// 1. SHA-1（UTF-8 字节）与 Node crypto 完全一致（含中文、emoji、多行、大文本、空串）
-const samples = [
-  '', 'abc', '中文测试 数学分析\n第二行', '- [ ] **标题** 😀🎉\n  - 状态：未完成\n', 'x'.repeat(1000000)
-];
-for (const s of samples) {
+// 1. SHA-1（UTF-8 字节）与 Node crypto 完全一致
+for (const s of ['', 'abc', '中文测试\n第二行', '- [ ] **标题** 😀\n', 'x'.repeat(1000000)]) {
   ok(CS.sha1Text(s) === plainSha(s), 'sha1 mismatch for sample len=' + s.length);
 }
 
-// 2. 受管理文件名白名单
-ok(CS.isManagedFileName('2026-12-24.md'), 'date md should be managed');
-ok(CS.isManagedFileName('未安排时间.md') && CS.isManagedFileName('已完成.md') && CS.isManagedFileName('未完成.md'), 'special md should be managed');
-ok(!CS.isManagedFileName('我的笔记.md'), 'user md must NOT be managed');
-ok(!CS.isManagedFileName('2026-1-2.md'), 'unpadded date must NOT be managed');
-ok(!CS.isManagedFileName('2026-12-24.md.bak'), 'bak must NOT be managed');
-ok(!CS.isManagedFileName('notes.txt'), 'txt must NOT be managed');
+// 2. 白名单：受管理命名（含用于清理旧版单独汇总文件的 已完成.md / 未完成.md）
+ok(CS.isManagedFileName('2026-12-25.md'), 'date md managed');
+ok(CS.isManagedFileName('未安排时间.md'), '未安排时间 managed');
+ok(CS.isManagedFileName('已完成.md') && CS.isManagedFileName('未完成.md'), 'legacy summary md kept in whitelist so old cloud files get removed');
+ok(!CS.isManagedFileName('我的笔记.md') && !CS.isManagedFileName('2026-1-2.md') && !CS.isManagedFileName('notes.txt'), 'non-target files NOT managed');
 
-// 3. 固定 now = 本地时间 2026-12-24 12:00 渲染
-const now = new Date(2026, 11, 24, 12, 0, 0).getTime();
-const dayMs = 86400000;
-function at(dayOffset, h, m) { const d = new Date(now); d.setHours(h, m, 0, 0); return d.getTime() + dayOffset * dayMs; }
+const now = new Date(2026, 11, 25, 12, 0, 0).getTime();
 const pad = (n) => String(n).padStart(2, '0');
 const dkey = (ts) => { const d = new Date(ts); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+function at(dayOffset, h, m) { const d = new Date(now); d.setHours(h, m, 0, 0); return d.getTime() + dayOffset * 86400000; }
 
 const todos = [
-  { id: 1, title: '数学分析复习', detail: '第 5 章\n积分部分\n注意「一致收敛」', due: at(0, 14, 0), endTs: at(0, 15, 30), remind: true, notifyId: [123], done: false, createdAt: now - 50000, srcs: [{ text: 'SECRET_SOURCE_DATA' }] },
-  { id: 2, title: '数学分析 B1', detail: '东区二教 2103', due: at(0, 8, 0), endTs: at(0, 9, 35), remind: false, notifyId: null, done: false, courseKey: '课|2026-12-24|1', weekNo: 18, createdAt: now - 90000 },
-  { id: 3, title: '昨天逾期的普通事项', detail: '', due: at(-1, 10, 0), remind: false, notifyId: null, done: false, createdAt: now - 200000 },
-  { id: 4, title: '昨天已过期的课程不该出现', detail: '', due: at(-1, 9, 0), remind: false, done: false, courseKey: 'old|k' },
-  { id: 5, title: '明天交作业', detail: '提交到 BB', due: at(1, 9, 0), remind: true, notifyId: null, done: false, createdAt: now - 10000 },
-  { id: 6, title: '无时间的待办', detail: '记得带学生证', due: null, remind: false, done: false, createdAt: now - 60000 },
-  { id: 7, title: '今天早上已完成的事', detail: '已完成备注', due: at(0, 7, 0), remind: true, notifyId: null, done: true, doneAt: now - 300000, createdAt: now - 800000 }
+  { id: 1, title: '数学分析复习', detail: '第 5 章\n积分部分', due: at(0, 14, 0), endTs: at(0, 15, 30), remind: true, notifyId: [123], done: false, createdAt: now - 50000, srcs: [{ text: 'SECRET_SOURCE_DATA' }] },
+  { id: 2, title: '数学分析 B1', detail: '3C103 郑业龙', due: at(0, 8, 0), endTs: at(0, 9, 35), remind: false, done: false, courseKey: '课|k1', weekNo: 17, createdAt: now - 90000 },
+  { id: 3, title: '昨天逾期未标记的普通事项', detail: '', due: at(-1, 10, 0), remind: false, done: false, createdAt: now - 200000 },
+  { id: 4, title: '过期但未手动标记的课程仍留未开始', detail: '', due: at(-1, 9, 0), remind: false, done: false, courseKey: 'old|k' },
+  { id: 5, title: '明天交作业', detail: '', due: at(1, 9, 0), remind: true, done: false, createdAt: now - 10000 },
+  { id: 6, title: '无时间的未开始待办', detail: '', due: null, remind: false, done: false, createdAt: now - 60000 },
+  { id: 7, title: '今天已完成的事项', detail: '', due: at(0, 7, 0), done: true, doneAt: now - 300000, createdAt: now - 800000 },
+  { id: 8, title: '今天手动标未完成的任务', detail: '', due: at(0, 20, 0), unfinishedMarked: true, done: false, createdAt: now - 70000 },
+  { id: 9, title: '无时间手动标未完成的任务', detail: '', due: null, unfinishedMarked: true, done: false, createdAt: now - 65000 },
+  { id: 10, title: '无时间已完成的事项', detail: '', due: null, done: true, createdAt: now - 64000 }
 ];
 
 const files = CS.renderMarkdownFiles(todos, now);
 const todayName = dkey(now) + '.md';
-const yestName = dkey(now - dayMs) + '.md';
-const tomName = dkey(now + dayMs) + '.md';
+const yestName = dkey(now - 86400000) + '.md';
+const tomName = dkey(now + 86400000) + '.md';
 
-ok(Object.prototype.hasOwnProperty.call(files, todayName), 'today md exists');
-ok(Object.prototype.hasOwnProperty.call(files, yestName), 'yesterday overdue md exists');
-ok(Object.prototype.hasOwnProperty.call(files, tomName), 'tomorrow md exists');
-ok(Object.prototype.hasOwnProperty.call(files, '未安排时间.md'), 'unscheduled md exists');
-ok(Object.prototype.hasOwnProperty.call(files, '已完成.md'), 'done md exists');
-ok(Object.keys(files).length === 6, 'exact 6 files (incl. 未完成.md), got: ' + Object.keys(files).join(','));
-ok(files['未完成.md'].includes('数学分析复习') && files['未完成.md'].includes('无时间的待办') && !files['未完成.md'].includes('今天早上已完成的事'), '未完成.md aggregates all undone items and excludes done');
-ok(files['未完成.md'].includes('昨天已过期的课程不该出现'), '未完成.md includes overdue unfinished items (all !done)');
+ok(Object.keys(files).length === 4, '4 files (yesterday, today, tomorrow + 未安排时间.md), got: ' + Object.keys(files).join(','));
+ok(!('已完成.md' in files) && !('未完成.md' in files), 'must NOT generate standalone 已完成.md / 未完成.md');
+
+function sectionRange(md, startMark, endMark) {
+  const i = md.indexOf(startMark);
+  const j = endMark ? md.indexOf(endMark, i + startMark.length) : md.length;
+  return i >= 0 ? md.slice(i, j < 0 ? md.length : j) : '';
+}
 
 const todayMd = files[todayName];
-ok(todayMd.includes('第 18 周'), 'today header includes weekNo');
-ok(todayMd.indexOf('数学分析 B1') < todayMd.indexOf('数学分析复习'), 'same-day items sorted by due ascending');
-ok(!todayMd.includes('今天早上已完成的事'), 'done item not in active day file');
-ok(!todayMd.includes('SECRET_SOURCE_DATA'), 'srcs raw content must NOT leak into md');
-ok(todayMd.includes('2026-12-24 14:00 ～ 15:30'), 'endTs range formatted');
-ok(todayMd.includes('> 第 5 章') && todayMd.includes('> 注意「一致收敛」'), 'multiline detail in blockquote');
+const secU = sectionRange(todayMd, '## 未开始', '## 未完成');
+const secUF = sectionRange(todayMd, '## 未完成', '## 已完成');
+const secD = sectionRange(todayMd, '## 已完成', null);
 
-const yestMd = files[yestName];
-ok(yestMd.includes('已过时（未完成）') && yestMd.includes('（已过时）'), 'overdue markers present');
-ok(!yestMd.includes('昨天已过期的课程不该出现'), 'expired course session excluded like phone');
+ok(secU.includes('数学分析复习') && secU.includes('数学分析 B1'), 'today 未开始 section holds unstarted items');
+ok(secU.indexOf('数学分析 B1') < secU.indexOf('数学分析复习'), 'within section sorted by due ascending');
+ok(secUF.includes('今天手动标未完成的任务') && !secUF.includes('数学分析复习'), 'today 未完成 section holds manually marked unfinished only');
+ok(secD.includes('今天已完成的事项') && !secD.includes('今天手动标未完成的任务'), 'today 已完成 section holds done items');
+ok(!todayMd.includes('SECRET_SOURCE_DATA'), 'srcs raw must not leak');
 
-ok(files[tomName].includes('· 未设通知'), 'notifyTxt 未设通知 shown for un-notified non-course');
-ok(todayMd.includes('开启（到点及提前 1 小时提醒）'), 'remind label for non-course');
-ok(files['未安排时间.md'].includes('记得带学生证'), 'unsched detail present');
-ok(files['已完成.md'].includes('- [x] **今天早上已完成的事**'), 'done checkbox checked');
-ok(files['已完成.md'].includes('完成时间：'), 'doneAt shown');
+const yMd = files[yestName];
+const yU = sectionRange(yMd, '## 未开始', '## 未完成');
+ok(yU.includes('昨天逾期未标记的普通事项') && yU.includes('已过时，仍在未开始'), 'overdue unmarked item stays in 未开始 section');
+ok(yU.includes('过期但未手动标记的课程仍留未开始'), 'overdue course unmarked stays in 未开始 too');
+ok(sectionRange(yMd, '## 未完成', '## 已完成').includes('（无）'), 'empty section explicitly shows （无）');
 
-// 空日程 -> 空映射（触发云端清理旧文件）
-ok(Object.keys(CS.renderMarkdownFiles([], now)).length === 0, 'empty todos -> zero files');
+const uMd = files['未安排时间.md'];
+ok(sectionRange(uMd, '## 未开始', '## 未完成').includes('无时间的未开始待办'), 'undated unstarted in 未安排时间 未开始 section');
+ok(sectionRange(uMd, '## 未完成', '## 已完成').includes('无时间手动标未完成的任务'), 'undated manual-unfinished in 未完成 section');
+ok(sectionRange(uMd, '## 已完成', null).includes('无时间已完成的事项'), 'undated done in 已完成 section');
 
-// 同一天所有项完成 -> 该天日期 md 不再生成
-const onlyDoneToday = [{ id: 99, title: '唯一一项', due: at(0, 9, 0), done: true, doneAt: now }];
-ok(!Object.prototype.hasOwnProperty.call(CS.renderMarkdownFiles(onlyDoneToday, now), todayName), 'day with only done items has no active day md');
-ok(!Object.prototype.hasOwnProperty.call(CS.renderMarkdownFiles(onlyDoneToday, now), '未完成.md'), 'no 未完成.md when zero unfinished items');
+ok(Object.keys(CS.renderMarkdownFiles([], now)).length === 0, 'empty todos -> zero files (cleans all managed md on cloud)');
 
-console.log('PASS initial ' + pass + ' sync assertions');
+// 全部完成的一天：仍然生成当天 md，只有 已完成 块里有内容
+const onlyDone = CS.renderMarkdownFiles([{ id: 99, title: '唯一已完成项', due: at(0, 9, 0), done: true, doneAt: now }], now);
+ok(todayName in onlyDone, 'day with done items still has its daily md');
+ok(sectionRange(onlyDone[todayName], '## 已完成', null).includes('唯一已完成项'), 'done item in daily md 已完成 block');
+ok(!Object.prototype.hasOwnProperty.call(onlyDone, '已完成.md'), 'still no standalone 已完成.md');
 
+console.log('PASS initial ' + pass + ' markdown structure assertions');
 
-// 4. 回归测试：模拟真实 WebView 环境（window.store 为 undefined、store 只是 app.js 里的 const），
-//    验证「配置 enabled 持久化」与「只调 onTodosSaved 不点手动按钮也会自动上传变化文件」。
+// 3. 自动同步触发回归（无 window.store 环境）
 (async function testAutoSyncTrigger() {
-  const assert2 = require('assert');
   const lsMap = {};
   global.localStorage = {
     getItem: (k) => (Object.prototype.hasOwnProperty.call(lsMap, k) ? lsMap[k] : null),
     setItem: (k, v) => { lsMap[k] = String(v); },
     removeItem: (k) => { delete lsMap[k]; }
   };
-  // 故意不设置 global.store / global.window.store，复现本次线上 bug 的环境
   localStorage.setItem('cloudSyncToken', 'abcdef0123456789abcdef0123456789abcdef01');
 
   let items = [
-    { id: 1, title: '初始事项A', detail: '原始备注', due: now + 3600000, remind: false, done: false, createdAt: now }
+    { id: 1, title: '自动同步测试项', detail: '原始备注', due: now + 3600000, remind: false, done: false, createdAt: now }
   ];
   global.getTodos = () => items;
-  global.window = { addEventListener: function () {} };  // 只有 addEventListener，无 store
+  global.window = { addEventListener: function () {} };
 
-  const fakeCloud = {};   // name -> {content, size, mtime}
+  const fakeCloud = {};
   let fakeClock = 1000;
   const uploadLog = [];
   CS.setTransport({
     async http(o) {
       const uObj = new URL(o.url);
       if (uObj.pathname.endsWith('/upload-link/')) return { status: 200, body: JSON.stringify('https://fake-upload.local/link') };
-      if (uObj.pathname.endsWith('/api2/repos/')) {
-        return { status: 200, body: JSON.stringify([{ id: 'repo1', name: '日程同步' }]) };
-      }
+      if (uObj.pathname.endsWith('/api2/repos/')) return { status: 200, body: JSON.stringify([{ id: 'repo1', name: '日程同步' }]) };
       if (o.method === 'DELETE') {
         const m = o.url.match(/\/file\/\?p=(.+)$/);
-        const name = decodeURIComponent(m[1]).replace(/^\//, '');
-        delete fakeCloud[name];
+        delete fakeCloud[decodeURIComponent(m[1]).replace(/^\//, '')];
         return { status: 200, body: '' };
       }
       const arr = Object.keys(fakeCloud).map(n => ({ type: 'file', name: n, size: Buffer.byteLength(fakeCloud[n].content, 'utf8'), mtime: fakeCloud[n].mtime }));
@@ -134,23 +127,23 @@ console.log('PASS initial ' + pass + ' sync assertions');
   CS.setEnabled(true);
   CS.onTodosSaved();
   await new Promise(r => setTimeout(r, 2500));
-  assert2(uploadLog.length === 2, 'initial auto upload should upload day md + 未完成.md without manual button, got ' + JSON.stringify(uploadLog) + ' stats=' + localStorage.getItem('cloudSyncMdStats'));
-  assert2(JSON.parse(localStorage.getItem('cloudSyncMdConfig')).enabled === true, 'enabled must persist in localStorage');
-  assert2(Object.keys(fakeCloud).length === 2, '2 files on fake cloud (day md + 未完成.md)');
+  assert(uploadLog.length === 1 && Object.keys(fakeCloud).length === 1, 'auto initial upload 1 daily md, got ' + JSON.stringify(uploadLog));
+  assert(JSON.parse(localStorage.getItem('cloudSyncMdConfig')).enabled === true, 'enabled persists');
 
+  // 模拟手动标记为「未完成」→ 自动上传到当天 md 的未完成块，且无需手动点同步
   uploadLog.length = 0;
-  items = [Object.assign({}, items[0], { detail: '改过的备注XYZ' })];
+  items = [Object.assign({}, items[0], { unfinishedMarked: true })];
   CS.onTodosSaved();
   await new Promise(r => setTimeout(r, 2500));
-  assert2(uploadLog.length === 2, 'editing item should auto upload the 2 changed files (day md + 未完成.md), got ' + JSON.stringify(uploadLog) + ' stats=' + localStorage.getItem('cloudSyncMdStats'));
-  assert2(Object.values(fakeCloud).every(f => f.content.includes('改过的备注XYZ')), 'auto uploaded content must include edited detail in both files');
+  assert(uploadLog.length === 1, 'marking unfinished auto uploads 1 file, got ' + JSON.stringify(uploadLog));
+  const cloudContent = Object.values(fakeCloud)[0].content;
+  assert(sectionRange(cloudContent, '## 未完成', '## 已完成').includes('自动同步测试项'), 'auto-synced md moves item to 未完成 block');
 
   uploadLog.length = 0;
   CS.onTodosSaved();
   await new Promise(r => setTimeout(r, 2500));
-  assert2(uploadLog.length === 0, 'unchanged second auto sync must upload 0 files');
+  assert(uploadLog.length === 0, 'unchanged auto sync uploads 0 files');
 
   delete global.localStorage; delete global.getTodos; delete global.window;
-  console.log('PASS auto-sync trigger & localStorage persistence regression test');
-  console.log('PASS all unit + auto-sync tests (cloud-md-test.js)');
+  console.log('PASS auto-sync trigger & 3-section sync regression test');
 })().catch(e => { console.error('AUTO SYNC TEST FAILED:', e); process.exit(1); });

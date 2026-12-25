@@ -406,9 +406,15 @@ body.sub-open #page-settings, body.sub-open .tabbar { visibility: hidden; }
 #unschedBlock, #doneBlock { margin-top: 6px; }
 /* 已完成区右上角「一键清理」（v1.8.11，替换原展开/收起） */
 .done-clear { float: right; border: none; background: none; color: var(--danger); font-size: 12px; padding: 0 2px; font-weight: 500; }
-.done-tip { font-size: 11.5px; color: #333; margin: 2px 0 8px; line-height: 1.45; }
-.reopen-btn { margin-top: 8px; border: 1px solid var(--primary); background: rgba(255, 255, 255, .55); color: var(--primary); font-size: 12px; font-weight: 500; padding: 5px 12px; border-radius: 16px; font-family: inherit; }
-.reopen-btn:active { background: rgba(255, 255, 255, .85); }
+.done-tip { font-size: 11.5px; color: #333; margin: 6px 0 8px; line-height: 1.45; }
+.sch-tabs { display: flex; gap: 4px; margin-top: 14px; padding: 4px; background: rgba(255, 255, 255, .34); border-radius: 22px; box-shadow: inset 0 1px 2px rgba(0, 0, 0, .05); }
+.sch-tab { flex: 1; border: none; background: transparent; color: #222; font-size: 13px; padding: 8px 2px; border-radius: 18px; font-family: inherit; font-weight: 500; }
+.sch-tab.active { background: rgba(255, 255, 255, .94); color: var(--primary); font-weight: 700; box-shadow: 0 2px 6px rgba(0, 0, 0, .07); }
+.sch-cnt { font-size: 12px; opacity: .85; }
+.state-row { display: flex; gap: 6px; margin-top: 10px; }
+.st-btn { flex: 1; border: 1px solid rgba(0, 0, 0, .13); background: rgba(255, 255, 255, .5); color: #222; font-size: 12px; padding: 5px 0; border-radius: 14px; font-family: inherit; }
+.st-btn.cur { border-color: var(--primary); color: var(--primary); background: rgba(255, 255, 255, .88); font-weight: 600; }
+.st-btn:active { background: rgba(255, 255, 255, .95); }
 
 /* 设置页分组折叠（v1.3.0） */
 .set-group { background: var(--glass-bg); border-radius: var(--radius); box-shadow: var(--glass-inset), var(--glass-shadow-soft); margin-top: 12px; overflow: hidden; }

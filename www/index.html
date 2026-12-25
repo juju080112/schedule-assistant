@@ -52,6 +52,11 @@
   <div class="page active" id="page-schedule">
     <header class="header">
       <h1>日程</h1>
+      <div class="sch-tabs" id="schTabs">
+        <button class="sch-tab active" data-stab="unstarted" type="button">未开始 <span class="sch-cnt" id="cntUnstarted">0</span></button>
+        <button class="sch-tab" data-stab="unfinished" type="button">未完成 <span class="sch-cnt" id="cntUnfinished">0</span></button>
+        <button class="sch-tab" data-stab="done" type="button">已完成 <span class="sch-cnt" id="cntDone">0</span></button>
+      </div>
     </header>
     <div class="content">
       <div class="quick-add">
@@ -65,19 +70,27 @@
         <div class="empty-desc">把通知、截图或文件交给 AI，或在上面直接输入一条。</div>
         <button class="btn-primary" id="emptyParse" type="button">去解析一条通知</button>
       </div>
-      <div id="courseScheduleBlock" hidden>
-        <div class="date-head">本周课程</div>
-        <div id="courseScheduleList" class="list"></div>
+      <div id="paneUnstarted">
+        <div id="courseScheduleBlock" hidden>
+          <div class="date-head">本周课程</div>
+          <div id="courseScheduleList" class="list"></div>
+        </div>
+        <div id="scheduleList" class="list"></div>
+        <div id="unschedBlock" hidden>
+          <div class="date-head">未安排时间</div>
+          <div id="unschedList" class="list"></div>
+        </div>
+        <div id="unstartedEmpty" class="empty-tip" hidden>「未开始」里没有待进行的日程（到期未手动标记的也会留在这里）</div>
       </div>
-      <div id="scheduleList" class="list"></div>
-      <div id="unschedBlock" hidden>
-        <div class="date-head">待安排</div>
-        <div id="unschedList" class="list"></div>
+      <div id="unfinishedBlock" hidden>
+        <div class="done-tip">这里放你手动标记为「未完成」的日程；点卡片下方按钮可改回「未开始」或移到「已完成」</div>
+        <div id="unfinishedList" class="list"></div>
+        <div id="unfinishedEmpty" class="empty-tip" hidden>还没有手动标记为「未完成」的日程</div>
       </div>
       <div id="doneBlock" hidden>
         <div class="date-head">已完成（<span id="doneCount">0</span>）<button class="done-clear" id="btnClearDone">一键清理</button></div>
-        <div class="done-tip">左/右划卡片，或点卡片里的「标记为未完成」，即可恢复为未完成</div>
         <div id="doneList" class="list"></div>
+        <div id="doneEmpty" class="empty-tip" hidden>还没有已完成的日程</div>
       </div>
       </div>
     </div>
@@ -138,7 +151,7 @@
         <button class="set-link" data-sub="guide" type="button"><span class="set-ico">📖</span><span class="set-name">使用指南</span><span class="chev">›</span></button>
         <button class="set-link" data-sub="data" type="button"><span class="set-ico">🗂️</span><span class="set-name">数据管理</span><span class="chev">›</span></button>
       </div>
-      <p class="version">日程助手 v1.9.60</p>
+      <p class="version">日程助手 v1.9.61</p>
     </div>
   </div>
 
@@ -310,7 +323,7 @@
         <div class="privacy-note">
           <b>同步说明</b>
           <p>开启后，你在手机上的日程新增、修改、完成、删除会自动生成 Markdown（.md）文件，写入科大云盘的「日程同步」资料库；电脑上打开官方「科大云盘」客户端把这个库同步到本地文件夹（例如 D:\日程同步），即可几秒内看到更新。</p>
-          <p>文件按「每天一个 .md」组织（内容为该天全部日程，含标题、起止时间、备注详情、教学周、提醒状态等），另附汇总文件「未完成.md」「未安排时间.md」与「已完成.md」。<b>手机为准、电脑只看</b>：电脑上的 .md 由手机数据自动刷新，手改会被覆盖。</p>
+          <p>文件按「每天一个 .md」组织（内容为该天全部日程，含标题、起止时间、备注详情、教学周、提醒状态等），每天文件内固定分「未开始 / 未完成 / 已完成」三块（对应顶栏三个栏目）；无时间的统一进「未安排时间.md」（同样三块），不再单独生成已完成/未完成汇总文件（云端旧的这两个文件会自动清掉）。<b>手机为准、电脑只看</b>：电脑上的 .md 由手机数据自动刷新，手改会被覆盖。</p>
           <p>安全边界：只上传日程本身的文字信息，不上传 AI 的 API Key、云盘密码或原始图片/附件；云盘 Token 只保存在手机本机，不写进任何 .md 文件。</p>
         </div>
         <div class="switch-row">

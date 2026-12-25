@@ -553,15 +553,23 @@ function setDone(t, done) {
   t.done = !!done;
   t.doneAt = t.done ? Date.now() : null;
 }
-/* v1.9.59：标记完成/恢复未完成统一入口，保证取消与恢复本地提醒、课程提醒一致 */
-async function applyTodoDone(t, done) {
+/* v1.9.61：三栏目（未开始 / 未完成 / 已完成）。
+   未开始 = !done 且未手动标记未完成（到期仅变红不移位）；未完成 = 手动标记为未完成；已完成 = done。 */
+function todoBucketOf(t) {
+  return t.done ? 'done' : (t.unfinishedMarked ? 'unfinished' : 'unstarted');
+}
+async function applyTodoBucket(t, bucket) {
   const list = getTodos();
   const target = list.find((x) => x.id === t.id) || t;
-  const next = !!done;
+  const nextDone = (bucket === 'done');
+  const nextMark = (bucket === 'unfinished');
+  if (todoBucketOf(target) === bucket) return target;
   await cancelNotification(target);
   target.notifyId = null;
-  setDone(target, next);
-  if (!target.done && target.remind && target.due && target.due > Date.now() && !target.courseKey) {
+  target.doneAt = nextDone ? (target.doneAt || Date.now()) : null;
+  target.done = nextDone;
+  target.unfinishedMarked = nextMark;
+  if (!nextDone && target.remind && target.due && target.due > Date.now() && !target.courseKey) {
     target.notifyId = await scheduleNotification(target);
   }
   if (target.courseKey) { try { window.CourseSync.scheduleCourseNotifications(); } catch (e) {} }
@@ -1276,19 +1284,27 @@ function scheduleCard(t, all) {
         <div class="title">${escapeHtml(t.title)}</div>
         ${t.detail ? `<div class="meta">${escapeHtml(t.detail)}</div>` : ''}
         ${t.due ? `<div class="meta">⏰ ${fmtDate(t.due)}${overdue ? '（已过时）' : ''}${t.done ? '' : notifyTxt}</div>` : ''}
-        ${t.done ? '<button class="reopen-btn" type="button">标记为未完成</button>' : ''}
+        <div class="state-row">
+          <button class="st-btn" data-b="unstarted" type="button">未开始</button>
+          <button class="st-btn" data-b="unfinished" type="button">未完成</button>
+          <button class="st-btn" data-b="done" type="button">已完成</button>
+        </div>
       </div>
       <button class="del">✕</button>`;
+  const curBucket = todoBucketOf(t);
+  div.querySelectorAll('.st-btn').forEach((btn) => {
+    if (btn.dataset.b === curBucket) btn.classList.add('cur');
+    btn.onclick = async (e) => {
+      e.stopPropagation();
+      const b = btn.dataset.b;
+      await applyTodoBucket(t, b);
+      toast(b === 'done' ? '已移到「已完成」' : b === 'unfinished' ? '已移到「未完成」' : '已移回「未开始」');
+    };
+  });
   div.querySelector('.chk').onclick = async () => {
-    const next = !t.done;
-    await applyTodoDone(t, next);
-    if (!next) toast('已标记为未完成');
-  };
-  const reopenBtn = div.querySelector('.reopen-btn');
-  if (reopenBtn) reopenBtn.onclick = async (e) => {
-    e.stopPropagation();
-    await applyTodoDone(t, false);
-    toast('已标记为未完成');
+    const nextDone = !t.done;
+    await applyTodoBucket(t, nextDone ? 'done' : 'unfinished');
+    toast(nextDone ? '已移到「已完成」' : '已移到「未完成」');
   };
   div.querySelector('.del').onclick = async () => {
     if (!confirm(t.courseKey ? '确定删除这一天的这节课吗？删除后不会再生成。' : '确定删除这一项吗？')) return;
@@ -1305,11 +1321,11 @@ function scheduleCard(t, all) {
   };
   div.classList.add('clickable');
   div.addEventListener('click', (e) => {
-    if (e.target.closest('.chk') || e.target.closest('.del') || e.target.closest('.reopen-btn')) return;
+    if (e.target.closest('.chk') || e.target.closest('.del') || e.target.closest('.st-btn')) return;
     if (div._swipeBlock) { div._swipeBlock = false; return; }
     openDetail(t.id);
   });
-  /* v1.9.54 左/右划标记完成；v1.9.59 已完成卡片左/右划恢复为未完成（双向对称） */
+  /* 左/右划：未完成的标完成（进已完成栏）；已完成的改标未完成（进未完成栏） */
   {
     let sx = 0, sy = 0, dx = 0, active = false, decided = false;
     const THRESH = 72;
@@ -1323,8 +1339,8 @@ function scheduleCard(t, all) {
         div.style.transform = 'translateX(' + (dir * 420) + 'px)';
         div.style.opacity = '0';
         setTimeout(async () => {
-          await applyTodoDone(t, toDone);
-          toast(toDone ? '已标记完成' : '已标记为未完成');
+          await applyTodoBucket(t, toDone ? 'done' : 'unfinished');
+          toast(toDone ? '已移到「已完成」' : '已移到「未完成」');
         }, 160);
       } else {
         div.style.transform = '';
@@ -1334,7 +1350,7 @@ function scheduleCard(t, all) {
       dx = 0; decided = false;
     };
     div.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('.chk') || e.target.closest('.del') || e.target.closest('.reopen-btn')) return;
+      if (e.target.closest('.chk') || e.target.closest('.del') || e.target.closest('.st-btn')) return;
       active = true; decided = false; dx = 0;
       sx = e.clientX; sy = e.clientY;
       div.style.transition = 'none';
@@ -1363,81 +1379,86 @@ function scheduleCard(t, all) {
 /* v1.8.11：已完成区常显，无需展开动作 */
 window.__aitodoExpandDone = () => {};
 
+let schTab = store.get('scheduleTabPref', 'unstarted');
+if (!['unstarted', 'unfinished', 'done'].includes(schTab)) schTab = 'unstarted';
+function setSchTab(tab) {
+  if (!['unstarted', 'unfinished', 'done'].includes(tab)) return;
+  schTab = tab;
+  try { store.set('scheduleTabPref', tab); } catch (e) {}
+  renderSchedule();
+}
+document.querySelectorAll('.sch-tab').forEach((b) => {
+  b.addEventListener('click', () => setSchTab(b.dataset.stab));
+});
+
 function renderSchedule() {
-  /* v1.8.12：课程已实体化为独立日程（条目带 courseKey）。
-     先补展开「当天+3 天」的新课节、清理过期历史，再读取完整列表。 */
   try {
-    if (window.CourseSync) {
-      window.CourseSync.dropStaleSessions();
-      window.CourseSync.rollSessions();
-    }
+    if (window.CourseSync) { window.CourseSync.dropStaleSessions(); window.CourseSync.rollSessions(); }
   } catch (e) {}
   const all = getTodos();
-  const nowD = new Date();
-  const todayStart = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate()).getTime();
-  /* 未完成但已过期的课程节次不再展示（历史课不占时间线） */
-  const active = all.filter((t) => !t.done && !(t.courseKey && t.due && t.due < todayStart));
-  const withDue = active.filter((t) => t.due).sort((a, b) => a.due - b.due);
-  const unsched = active.filter((t) => !t.due).sort((a, b) => b.createdAt - a.createdAt);
-  const done = all.filter((t) => t.done).sort((a, b) => b.createdAt - a.createdAt);
+  const unstarted = all.filter((t) => todoBucketOf(t) === 'unstarted');
+  const unfinished = all.filter((t) => todoBucketOf(t) === 'unfinished');
+  const done = all.filter((t) => todoBucketOf(t) === 'done');
+
+  const cu = $('cntUnstarted'); if (cu) cu.textContent = unstarted.length;
+  const cuf = $('cntUnfinished'); if (cuf) cuf.textContent = unfinished.length;
+  const cd = $('cntDone'); if (cd) cd.textContent = done.length;
+  document.querySelectorAll('.sch-tab').forEach((b) => b.classList.toggle('active', b.dataset.stab === schTab));
 
   try {
     if (window.CourseSync && window.CourseSync.renderScheduleHeader) window.CourseSync.renderScheduleHeader();
-    const csBlock = $('courseScheduleBlock');
-    /* v1.7.1 起课程并入统一时间线，独立课表区停用 */
-    if (csBlock) csBlock.hidden = true;
-  } catch (e) { console.error('课表头渲染失败', e); }
+    const csBlock = $('courseScheduleBlock'); if (csBlock) csBlock.hidden = true;
+  } catch (e) {}
 
   const emptyEl = $('scheduleEmpty');
-  if (emptyEl) emptyEl.hidden = all.length > 0;
-  const cntEl = $('schCount');
-  if (cntEl) cntEl.textContent = all.length;
+  if (emptyEl) emptyEl.hidden = all.length > 0 || schTab !== 'unstarted';
+  const cntEl = $('schCount'); if (cntEl) cntEl.textContent = all.length;
   const d = new Date();
   const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const todayEl = $('schTodayCount');
-  if (todayEl) todayEl.textContent = withDue.filter((t) => t.due >= dayStart && t.due < dayStart + 86400000).length;
+  if (todayEl) todayEl.textContent = all.filter((t) => !t.done && t.due >= dayStart && t.due < dayStart + 86400000).length;
 
-  /* 时间线：所有有时间的条目（待办 + 课程日程）按天分组、天内按时间排序 */
-  const dayTs = {};
-  const ordered = [];
-  const addDay = (ts) => {
-    const k = fmtDayKey(ts);
-    if (!(k in dayTs)) { dayTs[k] = ts; ordered.push(k); }
-    else if (ts < dayTs[k]) dayTs[k] = ts;
-  };
+  /* 面板一：未开始（未手动标记的全部留在此，到期仅红字不移位） */
+  const pu = $('paneUnstarted'); if (pu) pu.hidden = schTab !== 'unstarted';
+  const withDue = unstarted.filter((t) => t.due).slice().sort((a, b) => a.due - b.due);
+  const unsched = unstarted.filter((t) => !t.due).sort((a, b) => b.createdAt - a.createdAt);
+  const dayTs = {}, ordered = [];
+  const addDay = (ts) => { const k = fmtDayKey(ts); if (!(k in dayTs)) { dayTs[k] = ts; ordered.push(k); } else if (ts < dayTs[k]) dayTs[k] = ts; };
   withDue.forEach((t) => addDay(t.due));
   ordered.sort((a, b) => dayTs[a] - dayTs[b]);
-
   const box = $('scheduleList');
-  box.innerHTML = '';
-  ordered.forEach((k) => {
-    const dayItems = withDue.filter((t) => fmtDayKey(t.due) === k);
-    const h = document.createElement('div');
-    h.className = 'date-head';
-    /* 当天有课程日程时，标题带上教学周次（条目里已记录 weekNo） */
-    const wk = dayItems.find((t) => t.courseKey && t.weekNo);
-    h.textContent = dayLabel(dayTs[k]) + (wk ? `（第${wk.weekNo}周）` : '');
-    box.appendChild(h);
-    dayItems.slice().sort((a, b) => a.due - b.due).forEach((t) => box.appendChild(scheduleCard(t, all)));
-  });
+  if (box) {
+    box.innerHTML = '';
+    ordered.forEach((k) => {
+      const dayItems = withDue.filter((t) => fmtDayKey(t.due) === k);
+      const h = document.createElement('div'); h.className = 'date-head';
+      const wk = dayItems.find((t) => t.courseKey && t.weekNo);
+      h.textContent = dayLabel(dayTs[k]) + (wk ? `（第${wk.weekNo}周）` : '');
+      box.appendChild(h);
+      dayItems.slice().sort((a, b) => a.due - b.due).forEach((t) => box.appendChild(scheduleCard(t, all)));
+    });
+  }
+  const ubBlock = $('unschedBlock'); if (ubBlock) ubBlock.hidden = !unsched.length;
+  const ub = $('unschedList'); if (ub) { ub.innerHTML = ''; unsched.forEach((t) => ub.appendChild(scheduleCard(t, all))); }
+  const uEmpty = $('unstartedEmpty'); if (uEmpty) uEmpty.hidden = unstarted.length > 0;
 
-  $('unschedBlock').hidden = !unsched.length;
-  const ub = $('unschedList');
-  ub.innerHTML = '';
-  unsched.forEach((t) => ub.appendChild(scheduleCard(t, all)));
+  /* 面板二：未完成（手动标记为未完成的） */
+  const pb = $('unfinishedBlock'); if (pb) pb.hidden = schTab !== 'unfinished';
+  const ufl = $('unfinishedList');
+  const ufSort = (a, b) => (!!a.due !== !!b.due) ? (a.due ? -1 : 1) : ((a.due || a.createdAt || 0) - (b.due || b.createdAt || 0));
+  if (ufl) {
+    ufl.innerHTML = '';
+    unfinished.slice().sort(ufSort).forEach((t) => ufl.appendChild(scheduleCard(t, all)));
+  }
+  const ufEmpty = $('unfinishedEmpty'); if (ufEmpty) ufEmpty.hidden = unfinished.length > 0;
 
-  /* 已完成区：全部已完成条目（待办 + 课程日程）按时间先后排列（v1.8.9）
-     有时间的按时间升序排在前，没有时间的排在后面、按创建时间升序 */
-  const doneItems = done.map((t) => ({ hasTime: !!t.due, sortTs: t.due || t.createdAt, todo: t }));
-  doneItems.sort((a, b) => {
-    if (a.hasTime !== b.hasTime) return a.hasTime ? -1 : 1;
-    return a.sortTs - b.sortTs;
-  });
-  $('doneCount').textContent = doneItems.length;
-  $('doneBlock').hidden = !doneItems.length;
+  /* 面板三：已完成 */
+  const doneItems = done.slice().sort(ufSort);
+  const dc = $('doneCount'); if (dc) dc.textContent = doneItems.length;
+  const dbk = $('doneBlock'); if (dbk) dbk.hidden = schTab !== 'done';
   const db = $('doneList');
-  db.innerHTML = '';
-  doneItems.forEach((it) => db.appendChild(scheduleCard(it.todo, all)));
+  if (db) { db.innerHTML = ''; doneItems.forEach((t) => db.appendChild(scheduleCard(t, all))); }
+  const dEmpty = $('doneEmpty'); if (dEmpty) dEmpty.hidden = doneItems.length > 0;
 }
 
 /* v1.8.11：一键清理已完成的日程；v1.8.12：课程节次清理后永久关闭，不再重新生成 */
@@ -1942,6 +1963,7 @@ const CHAT_ACTIONS = {
     const t = id != null ? todos.find((x) => x.id === id) : findByTitle(todos.filter((x) => !x.done), title);
     if (!t) return JSON.stringify({ ok: false, error: '未找到该事项' });
     setDone(t, true);
+    t.unfinishedMarked = false;
     await cancelNotification(t);
     saveTodos(todos);
     renderSchedule();
@@ -1952,6 +1974,7 @@ const CHAT_ACTIONS = {
     const t = id != null ? todos.find((x) => x.id === id) : findByTitle(todos.filter((x) => x.done), title);
     if (!t) return JSON.stringify({ ok: false, error: '未找到该已完成事项' });
     setDone(t, false);
+    t.unfinishedMarked = true;
     if (t.remind && t.due && t.due > Date.now()) t.notifyId = await scheduleNotification(t);
     saveTodos(todos);
     renderSchedule();
@@ -2080,6 +2103,7 @@ const CHAT_ACTIONS = {
   async complete_course_session({ date, courseName }) {
     return await courseSessionAction(date, courseName, async (t) => {
       setDone(t, true);
+      t.unfinishedMarked = false;
       saveTodos(getTodos());
       renderSchedule();
       return { ok: true, action: 'completed', title: t.title, date: String(date), detail: t.detail };
@@ -2457,9 +2481,9 @@ $('dToggleDone').onclick = async () => {
   const t = todos.find((x) => x.id === detailId);
   if (!t) return closeDetail();
   const next = !t.done;
-  await applyTodoDone(t, next);
+  await applyTodoBucket(t, next ? 'done' : 'unfinished');
   closeDetail();
-  toast(next ? '已标记完成' : '已标记为未完成');
+  toast(next ? '已移到「已完成」' : '已移到「未完成」');
 };
 
 $('dDelete').onclick = async () => {
@@ -2690,7 +2714,7 @@ const GlassFX = (() => {
   }
   function refreshCards() {
     if (cardIO) { cardIO.disconnect(); cardIO = null; }
-    const cards = document.querySelectorAll('#scheduleList .card-item, #unschedBlock .card-item, #doneBlock .card-item');
+    const cards = document.querySelectorAll('#scheduleList .card-item, #unschedBlock .card-item, #doneBlock .card-item, #unfinishedList .card-item');
     const on = document.body.dataset.bg === 'image' || document.body.dataset.bg === 'video';
     if (!on) { cards.forEach(removeCardGlass); return; }
     cardIO = new IntersectionObserver((entries) => {
@@ -2842,7 +2866,7 @@ const GlassFX = (() => {
       if (chipRaf) return;
       chipRaf = requestAnimationFrame(() => { chipRaf = 0; refreshChips(); refreshCards(); refreshSurfaces(); });
     });
-    ['scheduleList', 'unschedBlock', 'doneBlock', 'courseScheduleList', 'attachList'].forEach((id) => {
+    ['scheduleList', 'unschedBlock', 'doneBlock', 'unfinishedList', 'courseScheduleList', 'attachList'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) chipObserver.observe(el, { childList: true, subtree: true });
     });

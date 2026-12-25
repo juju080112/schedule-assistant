@@ -2,7 +2,7 @@
  * 电脑端只需用官方科大云盘客户端同步该资料库到本地目录（如 D:\日程同步），无需运行额外程序。
  * 原则：
  *  1) 手机本地 localStorage 是唯一事实源；本模块只向外发布，从不因云端文件而改动手机数据。
- *  2) 只覆盖/删除本模块命名规范的 .md 文件（YYYY-MM-DD.md / 未安排时间.md / 已完成.md），不动库里的其它文件。
+ *  2) 只覆盖/删除本模块命名规范的 .md 文件（YYYY-MM-DD.md 内分未开始/未完成/已完成三块 + 未安排时间.md），并清理旧版单独汇总 md；不动其它文件。
  *  3) 用本地内容 SHA1 + 云端回读的 mtime/size 三重比对，只上传真正变化或云端被改过的文件，避免每次全量重传。
  *  4) 云盘 Token 只存在本机 localStorage（cloudSyncToken），绝不写进 md、日志或 AI 上下文。
  */
@@ -48,12 +48,16 @@
   }
 
   function isManagedFileName(name) {
+    // 保留 FILE_DONE / FILE_UNDONE 在名单内：仅为自动清理旧版单独生成的「已完成.md / 未完成.md」
     return typeof name === 'string' && (DATE_FILE_RE.test(name) || name === FILE_UNSCHED || name === FILE_DONE || name === FILE_UNDONE);
   }
 
   function itemBlock(t, index, now) {
     var overdue = !!(t.due && !t.done && t.due < now);
-    var stateTxt = t.done ? '已完成' : (overdue ? '已过时（未完成）' : '未完成');
+    var bkt = t.done ? 'done' : (t.unfinishedMarked ? 'unfinished' : 'unstarted');
+    var stateTxt = bkt === 'done' ? '已完成'
+      : (bkt === 'unfinished' ? ('未完成（手动标记）' + (overdue ? ' · 已过时' : ''))
+      : ('未开始' + (overdue ? '（已过时，仍在未开始）' : '')));
     var notifyTxt = (t.notifyId || t.courseKey) ? '' : ' · 未设通知';
     var phoneMeta = t.due ? ('⏰ ' + fmtDate(t.due) + (overdue ? '（已过时）' : '') + (t.done ? '' : notifyTxt)) : '（手机上不显示时间行）';
     var lines = [];
@@ -87,68 +91,57 @@
     return lines.join('\n');
   }
 
-  /* 输出 { 文件名: 内容 }，分组与排序与 app.js renderSchedule 完全对齐 */
+  /* 输出 { 文件名: 内容 }：
+     - 有时间的按日期生成 YYYY-MM-DD.md，内部固定「未开始 / 未完成 / 已完成」三块；
+     - 无时间的统一进 未安排时间.md（同样三块）；
+     - 不再单独生成 已完成.md / 未完成.md（但保留在白名单中以便自动删除云端旧文件）。 */
   function renderMarkdownFiles(todos, now) {
     now = now || Date.now();
     todos = Array.isArray(todos) ? todos : [];
-    var d = new Date(now);
-    var todayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-    var active = todos.filter(function (t) {
-      return t && !t.done && !(t.courseKey && t.due && t.due < todayStart);
-    });
-    var withDue = active.filter(function (t) { return t.due; }).slice().sort(function (a, b) {
-      if (a.due !== b.due) return a.due - b.due;
-      return String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN');
-    });
-    var unsched = active.filter(function (t) { return !t.due; }).sort(function (a, b) {
-      if ((b.createdAt || 0) !== (a.createdAt || 0)) return (b.createdAt || 0) - (a.createdAt || 0);
-      return String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN');
-    });
-    var undone = todos.filter(function (t) { return t && !t.done; }).sort(function (a, b) {
-      var ha = a.due ? 1 : 0, hb = b.due ? 1 : 0;
-      if (ha !== hb) return hb - ha;
-      var sa = a.due || a.createdAt || 0, sb = b.due || b.createdAt || 0;
-      if (sa !== sb) return sa - sb;
-      return String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN');
-    });
-    var done = todos.filter(function (t) { return t && t.done; }).sort(function (a, b) {
-      var ha = a.due ? 1 : 0, hb = b.due ? 1 : 0;
-      if (ha !== hb) return hb - ha;
-      var sa = a.due || a.createdAt || 0, sb = b.due || b.createdAt || 0;
-      if (sa !== sb) return sa - sb;
-      return String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN');
-    });
-
     var out = {};
+    var NOTE = '> 本文件由日程助手自动生成并实时同步，请以手机端为准（手改会在下次刷新时被覆盖）。';
+
+    function bucketOf(t) { return t.done ? 'done' : (t.unfinishedMarked ? 'unfinished' : 'unstarted'); }
+    function renderThree(groups) {
+      function one(title, arr) {
+        var s = '## ' + title + '\n\n';
+        if (!arr.length) return s + '（无）\n';
+        return s + arr.map(function (t, i) { return itemBlock(t, i, now); }).join('\n\n') + '\n';
+      }
+      return one('未开始', groups.unstarted) + '\n' + one('未完成', groups.unfinished) + '\n' + one('已完成', groups.done);
+    }
+    function groupThree(list, sortFn) {
+      var g = { unstarted: [], unfinished: [], done: [] };
+      list.forEach(function (t) { g[bucketOf(t)].push(t); });
+      Object.keys(g).forEach(function (k) { g[k].sort(sortFn); });
+      return g;
+    }
+
     var byDay = {};
-    withDue.forEach(function (t) {
+    todos.forEach(function (t) {
+      if (!t || !t.due) return;
       var k = fmtDayKey(t.due);
       if (!byDay[k]) byDay[k] = [];
       byDay[k].push(t);
     });
+    var sortByDue = function (a, b) { return (a.due - b.due) || String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN'); };
     Object.keys(byDay).sort().forEach(function (k) {
       var items = byDay[k];
+      var g = groupThree(items, sortByDue);
       var wkItem = items.filter(function (t) { return t.courseKey && t.weekNo; })[0];
-      var ts = items[0].due;
-      var head = '# ' + k + ' ' + weekCnFull(ts);
-      var sub = '对应手机「日程」· **' + dayLabel(ts, now) + '**' + (wkItem ? '（第 ' + wkItem.weekNo + ' 周）' : '') +
-        ' · 当天未完成共 **' + items.length + '** 项';
-      var note = '> 本文件由日程助手自动生成并实时同步，请以手机端为准（手改会在下次刷新时被覆盖）。';
-      var body = items.map(function (t, i) { return itemBlock(t, i, now); }).join('\n\n');
-      out[k + '.md'] = head + '\n\n' + sub + '\n\n' + note + '\n\n---\n\n' + body + '\n';
+      var noon = new Date(k + 'T12:00:00').getTime();
+      var head = '# ' + k + ' ' + weekCnFull(noon);
+      var sub = '对应手机「日程」· **' + dayLabel(noon, now) + '**' + (wkItem ? '（第 ' + wkItem.weekNo + ' 周）' : '') +
+        ' · 共 **' + items.length + '** 项（未开始 ' + g.unstarted.length + ' · 未完成 ' + g.unfinished.length + ' · 已完成 ' + g.done.length + '）';
+      out[k + '.md'] = head + '\n\n' + sub + '\n\n' + NOTE + '\n\n---\n\n' + renderThree(g);
     });
 
-    function specialFile(fname, title, subtitle, items) {
-      if (!items.length) return;
-      var head = '# ' + title;
-      var sub = '对应手机「日程」· **' + subtitle + '** · 共 **' + items.length + '** 项';
-      var note = '> 本文件由日程助手自动生成并实时同步，请以手机端为准（手改会在下次刷新时被覆盖）。';
-      var body = items.map(function (t, i) { return itemBlock(t, i, now); }).join('\n\n');
-      out[fname] = head + '\n\n' + sub + '\n\n' + note + '\n\n---\n\n' + body + '\n';
+    var noDue = todos.filter(function (t) { return t && !t.due; });
+    if (noDue.length) {
+      var ng = groupThree(noDue, function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0) || String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN'); });
+      var nSub = '对应手机「日程」· **无时间日程** · 共 **' + noDue.length + '** 项（未开始 ' + ng.unstarted.length + ' · 未完成 ' + ng.unfinished.length + ' · 已完成 ' + ng.done.length + '）';
+      out[FILE_UNSCHED] = '# 未安排时间\n\n' + nSub + '\n\n' + NOTE + '\n\n---\n\n' + renderThree(ng);
     }
-    specialFile(FILE_UNDONE, '未完成', '全部未完成事项汇总', undone);
-    specialFile(FILE_UNSCHED, '未安排时间', '未安排时间的待办事项', unsched);
-    specialFile(FILE_DONE, '已完成', '已完成事项', done);
     return out;
   }
 
