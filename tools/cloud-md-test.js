@@ -80,4 +80,74 @@ ok(Object.keys(CS.renderMarkdownFiles([], now)).length === 0, 'empty todos -> ze
 const onlyDoneToday = [{ id: 99, title: '唯一一项', due: at(0, 9, 0), done: true, doneAt: now }];
 ok(!Object.prototype.hasOwnProperty.call(CS.renderMarkdownFiles(onlyDoneToday, now), todayName), 'day with only done items has no active day md');
 
-console.log('PASS all ' + pass + ' assertions (cloud-md-test.js)');
+console.log('PASS initial ' + pass + ' sync assertions');
+
+
+// 4. 回归测试：模拟真实 WebView 环境（window.store 为 undefined、store 只是 app.js 里的 const），
+//    验证「配置 enabled 持久化」与「只调 onTodosSaved 不点手动按钮也会自动上传变化文件」。
+(async function testAutoSyncTrigger() {
+  const assert2 = require('assert');
+  const lsMap = {};
+  global.localStorage = {
+    getItem: (k) => (Object.prototype.hasOwnProperty.call(lsMap, k) ? lsMap[k] : null),
+    setItem: (k, v) => { lsMap[k] = String(v); },
+    removeItem: (k) => { delete lsMap[k]; }
+  };
+  // 故意不设置 global.store / global.window.store，复现本次线上 bug 的环境
+  localStorage.setItem('cloudSyncToken', 'abcdef0123456789abcdef0123456789abcdef01');
+
+  let items = [
+    { id: 1, title: '初始事项A', detail: '原始备注', due: now + 3600000, remind: false, done: false, createdAt: now }
+  ];
+  global.getTodos = () => items;
+  global.window = { addEventListener: function () {} };  // 只有 addEventListener，无 store
+
+  const fakeCloud = {};   // name -> {content, size, mtime}
+  let fakeClock = 1000;
+  const uploadLog = [];
+  CS.setTransport({
+    async http(o) {
+      const uObj = new URL(o.url);
+      if (uObj.pathname.endsWith('/upload-link/')) return { status: 200, body: JSON.stringify('https://fake-upload.local/link') };
+      if (uObj.pathname.endsWith('/api2/repos/')) {
+        return { status: 200, body: JSON.stringify([{ id: 'repo1', name: '日程同步' }]) };
+      }
+      if (o.method === 'DELETE') {
+        const m = o.url.match(/\/file\/\?p=(.+)$/);
+        const name = decodeURIComponent(m[1]).replace(/^\//, '');
+        delete fakeCloud[name];
+        return { status: 200, body: '' };
+      }
+      const arr = Object.keys(fakeCloud).map(n => ({ type: 'file', name: n, size: Buffer.byteLength(fakeCloud[n].content, 'utf8'), mtime: fakeCloud[n].mtime }));
+      return { status: 200, body: JSON.stringify(arr) };
+    },
+    async upload(o) {
+      fakeCloud[o.fileName] = { content: o.content, size: Buffer.byteLength(o.content, 'utf8'), mtime: ++fakeClock };
+      uploadLog.push(o.fileName);
+      return { status: 200, body: JSON.stringify([{ name: o.fileName }]) };
+    }
+  });
+
+  CS.setEnabled(true);
+  CS.onTodosSaved();
+  await new Promise(r => setTimeout(r, 2500));
+  assert2(uploadLog.length === 1, 'initial auto upload should run once without clicking manual button, got ' + JSON.stringify(uploadLog) + ' stats=' + localStorage.getItem('cloudSyncMdStats'));
+  assert2(JSON.parse(localStorage.getItem('cloudSyncMdConfig')).enabled === true, 'enabled must persist in localStorage');
+  assert2(Object.keys(fakeCloud).length === 1, '1 file on fake cloud');
+
+  uploadLog.length = 0;
+  items = [Object.assign({}, items[0], { detail: '改过的备注XYZ' })];
+  CS.onTodosSaved();
+  await new Promise(r => setTimeout(r, 2500));
+  assert2(uploadLog.length === 1, 'editing item should auto upload exactly 1 changed file, got ' + JSON.stringify(uploadLog));
+  assert2(Object.values(fakeCloud)[0].content.includes('改过的备注XYZ'), 'auto uploaded content must include edited detail');
+
+  uploadLog.length = 0;
+  CS.onTodosSaved();
+  await new Promise(r => setTimeout(r, 2500));
+  assert2(uploadLog.length === 0, 'unchanged second auto sync must upload 0 files');
+
+  delete global.localStorage; delete global.getTodos; delete global.window;
+  console.log('PASS auto-sync trigger & localStorage persistence regression test');
+  console.log('PASS all unit + auto-sync tests (cloud-md-test.js)');
+})().catch(e => { console.error('AUTO SYNC TEST FAILED:', e); process.exit(1); });

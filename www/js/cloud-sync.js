@@ -212,28 +212,31 @@
     return null;
   }
 
+  function lsGet(key, def) {
+    try {
+      var raw = localStorage.getItem(key);
+      if (raw === null || raw === undefined) return def;
+      return JSON.parse(raw);
+    } catch (e) { return def; }
+  }
+  function lsSet(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+  }
   function readCfg() {
     var def = { enabled: false, base: DEFAULT_BASE, repoName: DEFAULT_REPO, repoId: '' };
-    try {
-      if (root.store && root.store.get) return Object.assign(def, root.store.get(CFG_KEY, {}) || {});
-    } catch (e) {}
+    var saved = lsGet(CFG_KEY, {});
+    if (saved && typeof saved === 'object') return Object.assign(def, saved);
     return def;
   }
-  function writeCfg(c) {
-    try { root.store.set(CFG_KEY, c); } catch (e) {}
-  }
+  function writeCfg(c) { lsSet(CFG_KEY, c); }
   function getToken() {
     try { return String(localStorage.getItem(TOKEN_KEY) || '').trim(); } catch (e) { return ''; }
   }
   function setToken(v) {
     try { localStorage.setItem(TOKEN_KEY, v); } catch (e) {}
   }
-  function readStats() {
-    try { return root.store.get(STATS_KEY, {}) || {}; } catch (e) { return {}; }
-  }
-  function writeStats(s) {
-    try { root.store.set(STATS_KEY, s); } catch (e) {}
-  }
+  function readStats() { return lsGet(STATS_KEY, {}) || {}; }
+  function writeStats(s) { lsSet(STATS_KEY, s); }
 
   function apiHeaders(baseCfg, extra) {
     var h = { 'Authorization': 'Token ' + getToken(), 'Accept': 'application/json' };
@@ -299,14 +302,12 @@
   }
 
   function readUploadedMap(c) {
-    try {
-      var m = root.store.get(UPLOADED_KEY, {}) || {};
-      if (m.repoId !== c.repoId) return {};
-      return m.files || {};
-    } catch (e) { return {}; }
+    var m = lsGet(UPLOADED_KEY, {}) || {};
+    if (m.repoId !== c.repoId) return {};
+    return m.files || {};
   }
   function writeUploadedMap(c, filesMap) {
-    try { root.store.set(UPLOADED_KEY, { repoId: c.repoId, files: filesMap }); } catch (e) {}
+    lsSet(UPLOADED_KEY, { repoId: c.repoId, files: filesMap });
   }
 
   async function runPublishOnce() {
@@ -586,6 +587,8 @@
       document.addEventListener('visibilitychange', function () {
         if (document.visibilityState === 'visible') scheduleAuto(500);
       });
+      document.addEventListener('resume', function () { scheduleAuto(500); });
+      window.addEventListener('focus', function () { scheduleAuto(800); });
     }
   }
 
@@ -596,6 +599,7 @@
     refreshSettingsUI: refreshSettingsUI,
     onTodosSaved: function () { scheduleAuto(2000); },
     tryImportFromUsb: tryImportFromUsb,
+    setEnabled: function (v) { var c = readCfg(); c.enabled = !!v; writeCfg(c); refreshSettingsUI(); },
     renderMarkdownFiles: renderMarkdownFiles,
     sha1Text: sha1Text,
     isManagedFileName: isManagedFileName,
