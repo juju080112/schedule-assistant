@@ -36,7 +36,9 @@ const todos = [
   { id: 7, title: '今天已完成的事项', detail: '', due: at(0, 7, 0), done: true, doneAt: now - 300000, createdAt: now - 800000 },
   { id: 8, title: '今天手动标未完成的任务', detail: '', due: at(0, 20, 0), unfinishedMarked: true, done: false, createdAt: now - 70000 },
   { id: 9, title: '无时间手动标未完成的任务', detail: '', due: null, unfinishedMarked: true, done: false, createdAt: now - 65000 },
-  { id: 10, title: '无时间已完成的事项', detail: '', due: null, done: true, createdAt: now - 64000 }
+  { id: 10, title: '无时间已完成的事项', detail: '', due: null, done: true, createdAt: now - 64000 },
+  { id: 11, title: '今天另一未完成较早18点', detail: '', due: at(0, 18, 0), unfinishedMarked: true, done: false, createdAt: now - 71000 },
+  { id: 12, title: '今天另一已完成更早6点半', detail: '', due: at(0, 6, 30), done: true, doneAt: now - 400000, createdAt: now - 90000 }
 ];
 
 const files = CS.renderMarkdownFiles(todos, now);
@@ -62,6 +64,8 @@ ok(secU.includes('数学分析复习') && secU.includes('数学分析 B1'), 'tod
 ok(secU.indexOf('数学分析 B1') < secU.indexOf('数学分析复习'), 'within section sorted by due ascending');
 ok(secUF.includes('今天手动标未完成的任务') && !secUF.includes('数学分析复习'), 'today 未完成 section holds manually marked unfinished only');
 ok(secD.includes('今天已完成的事项') && !secD.includes('今天手动标未完成的任务'), 'today 已完成 section holds done items');
+ok(secUF.indexOf('今天手动标未完成的任务') < secUF.indexOf('今天另一未完成较早18点'), '未完成 section sorted descending (20:00 before 18:00)');
+ok(secD.indexOf('今天已完成的事项') < secD.indexOf('今天另一已完成更早6点半'), '已完成 section sorted descending (07:00 before 06:30)');
 ok(!todayMd.includes('SECRET_SOURCE_DATA'), 'srcs raw must not leak');
 
 const yMd = files[yestName];

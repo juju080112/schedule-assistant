@@ -1309,53 +1309,72 @@ function scheduleCard(t, all) {
     if (div._swipeBlock) { div._swipeBlock = false; return; }
     openDetail(t.id);
   });
-  /* 左/右划：未完成的标完成（进已完成栏）；已完成的改标未完成（进未完成栏） */
+  /* v1.9.64：横滑手势彻底给原生纵向惯性让路。
+     - pointerdown 不 setPointerCapture、不改 transition；
+     - 未锁定前绝不 preventDefault，纵向位移占优立即放弃横滑交还原生滚动（滑到底/顶不再半路刹停）；
+     - 仅 |mx|>12 且 |mx|>|my|*1.6（明显水平）才锁定横划；
+     - pointercancel 只复位，绝不触发完成/移栏。 */
   {
-    let sx = 0, sy = 0, dx = 0, active = false, decided = false;
+    let sx = 0, sy = 0, dx = 0, pid = null, active = false, decided = false, captured = false;
     const THRESH = 72;
-    const finish = () => {
+    const resetCard = (withTransition) => {
+      if (captured && pid != null) { try { div.releasePointerCapture(pid); } catch (e) {} }
+      captured = false; pid = null;
+      active = false; decided = false; dx = 0;
+      if (withTransition) div.style.transition = 'transform .2s ease, opacity .2s ease';
+      div.style.transform = '';
+      div.style.opacity = '';
+      if (withTransition) setTimeout(() => { if (!active) div.style.transition = ''; }, 220);
+    };
+    div.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.chk') || e.target.closest('.del') || e.target.closest('.st-btn')) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      active = true; decided = false; captured = false; dx = 0; pid = e.pointerId;
+      sx = e.clientX; sy = e.clientY;
+      /* 不设 transition='none'，不捕获指针，避免干扰系统滚动手势识别 */
+    });
+    div.addEventListener('pointermove', (e) => {
+      if (!active || e.pointerId !== pid) return;
+      const mx = e.clientX - sx, my = e.clientY - sy;
+      if (!decided) {
+        /* 竖向趋势明显 → 立即交还系统原生滚动，不动样式、不 preventDefault */
+        if (Math.abs(my) >= 8 && Math.abs(my) >= Math.abs(mx) * 0.85) {
+          active = false; decided = false; pid = null; dx = 0;
+          return;
+        }
+        if (Math.abs(mx) > 12 && Math.abs(mx) > Math.abs(my) * 1.6) {
+          decided = true;
+          div._swipeBlock = true;
+          div.style.transition = 'none';
+          try { div.setPointerCapture(e.pointerId); captured = true; } catch (err) {}
+        } else return;
+      }
+      if (e.cancelable) e.preventDefault(); /* 仅锁定横划后才阻止默认 */
+      dx = mx;
+      div.style.transform = 'translateX(' + dx + 'px)';
+      div.style.opacity = String(1 - Math.min(Math.abs(dx) / 280, .28));
+    }, { passive: false });
+    div.addEventListener('pointerup', () => {
       if (!active) return;
-      active = false;
-      div.style.transition = 'transform .18s ease, opacity .18s ease';
       if (decided && Math.abs(dx) >= THRESH) {
+        active = false; decided = false;
+        if (captured && pid != null) { try { div.releasePointerCapture(pid); } catch (e) {} }
+        captured = false; pid = null;
         const dir = dx > 0 ? 1 : -1;
         const toDone = !t.done;
+        div.style.transition = 'transform .18s ease, opacity .18s ease';
         div.style.transform = 'translateX(' + (dir * 420) + 'px)';
         div.style.opacity = '0';
         setTimeout(async () => {
           await applyTodoBucket(t, toDone ? 'done' : 'unfinished');
           toast(toDone ? '已移到「已完成」' : '已移到「未完成」');
         }, 160);
+        dx = 0;
       } else {
-        div.style.transform = '';
-        div.style.opacity = '';
-        setTimeout(() => { div.style.transition = ''; }, 200);
+        resetCard(true);
       }
-      dx = 0; decided = false;
-    };
-    div.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('.chk') || e.target.closest('.del') || e.target.closest('.st-btn')) return;
-      active = true; decided = false; dx = 0;
-      sx = e.clientX; sy = e.clientY;
-      div.style.transition = 'none';
-      try { div.setPointerCapture(e.pointerId); } catch (err) {}
     });
-    div.addEventListener('pointermove', (e) => {
-      if (!active) return;
-      const mx = e.clientX - sx, my = e.clientY - sy;
-      if (!decided) {
-        if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
-        if (Math.abs(my) > Math.abs(mx)) { active = false; return; }
-        decided = true;
-        div._swipeBlock = true;
-      }
-      if (e.cancelable) e.preventDefault();
-      dx = mx; /* 不设硬上限，卡片完全跟手 */
-      div.style.transform = 'translateX(' + dx + 'px)';
-      div.style.opacity = String(1 - Math.min(Math.abs(dx) / 260, .3));
-    }, { passive: false });
-    div.addEventListener('pointerup', finish);
-    div.addEventListener('pointercancel', finish);
+    div.addEventListener('pointercancel', () => { if (active || dx) resetCard(true); });
   }
   return div;
 }
@@ -1429,7 +1448,8 @@ function renderSchedule() {
   /* 面板二：未完成（手动标记为未完成的） */
   const pb = $('unfinishedBlock'); if (pb) pb.hidden = schTab !== 'unfinished';
   const ufl = $('unfinishedList');
-  const ufSort = (a, b) => (!!a.due !== !!b.due) ? (a.due ? -1 : 1) : ((a.due || a.createdAt || 0) - (b.due || b.createdAt || 0));
+  /* v1.9.64：未完成、已完成均降序（due 晚的在前；无 due 的 createdAt 新的在前） */
+  const ufSort = (a, b) => (!!a.due !== !!b.due) ? (a.due ? -1 : 1) : ((b.due || b.createdAt || 0) - (a.due || a.createdAt || 0));
   if (ufl) {
     ufl.innerHTML = '';
     unfinished.slice().sort(ufSort).forEach((t) => ufl.appendChild(scheduleCard(t, all)));
@@ -1468,50 +1488,69 @@ $('btnClearDone').onclick = async () => {
 
 /* v1.9.35：日程页自制顶部回弹——内容下有阻尼、松手弹回，导航栏不参与系统拉伸 */
 (function initTopBounce() {
+  /* v1.9.64：不调用 preventDefault（Java 层已 OVER_SCROLL_NEVER，原生不会拉伸），
+     只在顶部明确下拉 >6px 时位移内容；一旦手指向上或列表滚离顶部立即交还原生惯性。 */
   const page = $('page-schedule');
   const scroller = $('scheduleScrollBody');
   if (!page || !scroller) return;
-  const MAX = 220, K = 280;
-  let startY = 0, pulling = false, dy = 0, pending = 0, raf = 0, releaseTimer = 0;
+  const MAX = 180, K = 260;
+  let startY = 0, pulling = false, tracking = false, dy = 0, pending = 0, raf = 0, releaseTimer = 0;
 
   function apply(next) {
     dy = next;
-    scroller.style.transform = next > 0 ? 'translateY(' + next.toFixed(1) + 'px)' : '';
+    scroller.style.transform = next > 0.3 ? 'translate3d(0,' + next.toFixed(1) + 'px,0)' : '';
   }
   function springBack() {
-    const dur = 0.3 + Math.min(dy, MAX) / MAX * 0.18;
-    scroller.style.transition = 'transform ' + dur.toFixed(2) + 's cubic-bezier(.22,.9,.32,1.04)';
+    const dur = 0.28 + Math.min(dy, MAX) / MAX * 0.18;
+    scroller.style.transition = 'transform ' + dur.toFixed(2) + 's cubic-bezier(.22,.9,.32,1)';
     apply(0);
     clearTimeout(releaseTimer);
-    releaseTimer = setTimeout(() => { scroller.style.transition = ''; scroller.style.willChange = ''; }, 520);
+    releaseTimer = setTimeout(() => { scroller.style.transition = ''; scroller.style.willChange = ''; }, 500);
   }
-  page.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1) return;
-    if ((window.scrollY || document.documentElement.scrollTop || 0) > 0) return;
-    startY = e.touches[0].clientY;
-    pulling = true;
-    dy = 0;
+  function stopPullToNative() {
+    tracking = false; pulling = false;
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
     pending = 0;
-    scroller.style.transition = 'none';
+    if (dy > 0.3) springBack();
+    else { dy = 0; scroller.style.transform = ''; scroller.style.transition = ''; scroller.style.willChange = ''; }
+  }
+
+  page.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1) { stopPullToNative(); return; }
+    const sy = window.scrollY || document.documentElement.scrollTop || 0;
+    if (sy > 0) { tracking = false; return; }
+    tracking = true; pulling = false; dy = 0; pending = 0;
+    startY = e.touches[0].clientY;
   }, { passive: true });
+
   page.addEventListener('touchmove', (e) => {
-    if (!pulling || e.touches.length !== 1) return;
-    if ((window.scrollY || document.documentElement.scrollTop || 0) > 0) { pulling = false; springBack(); return; }
-    if (e.touches[0].clientY - startY <= 0) { if (dy) apply(0); return; }
-    if (e.cancelable) e.preventDefault();
-    const d = e.touches[0].clientY - startY;
-    pending = MAX * (1 - Math.exp(-d / K));
-    scroller.style.willChange = 'transform';
+    if (!tracking || e.touches.length !== 1) return;
+    const sy = window.scrollY || document.documentElement.scrollTop || 0;
+    const delta = e.touches[0].clientY - startY;
+    /* 向上滑或列表已滚离顶部 → 立即放弃回弹，原生滚动/惯性全权接管 */
+    if (delta <= 0 || sy > 1) { stopPullToNative(); return; }
+    /* 还没满 6px 且尚未进入回弹 → 继续观察，不打断系统手势识别 */
+    if (!pulling && delta < 6) return;
+
+    if (!pulling) {
+      pulling = true;
+      scroller.style.willChange = 'transform';
+      scroller.style.transition = 'none';
+    }
+    pending = MAX * (1 - Math.exp(-Math.max(0, delta - 4) / K));
     if (!raf) raf = requestAnimationFrame(() => { raf = 0; apply(pending); });
-  }, { passive: false });
+    /* 刻意不调用 e.preventDefault()，原生惯性链不被掐断 */
+  }, { passive: true });
+
   const finish = () => {
+    tracking = false;
     if (!pulling) return;
     pulling = false;
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
-    if (dy > 0 || pending > 0) {
-      if (!dy && pending > 0) apply(pending);
+    if (dy > 0.3 || pending > 0.3) {
+      if (dy <= 0.3 && pending > 0.3) apply(pending);
       springBack();
-    } else { scroller.style.transition = ''; scroller.style.willChange = ''; }
+    } else { dy = 0; scroller.style.transform = ''; scroller.style.transition = ''; scroller.style.willChange = ''; }
     pending = 0;
   };
   page.addEventListener('touchend', finish, { passive: true });

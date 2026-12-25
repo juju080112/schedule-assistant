@@ -110,10 +110,12 @@
       }
       return one('未开始', groups.unstarted) + '\n' + one('未完成', groups.unfinished) + '\n' + one('已完成', groups.done);
     }
-    function groupThree(list, sortFn) {
+    function groupThree(list, sortUnstarted, sortUF, sortDone) {
       var g = { unstarted: [], unfinished: [], done: [] };
       list.forEach(function (t) { g[bucketOf(t)].push(t); });
-      Object.keys(g).forEach(function (k) { g[k].sort(sortFn); });
+      g.unstarted.sort(sortUnstarted);
+      g.unfinished.sort(sortUF);
+      g.done.sort(sortDone || sortUF);
       return g;
     }
 
@@ -124,10 +126,12 @@
       if (!byDay[k]) byDay[k] = [];
       byDay[k].push(t);
     });
-    var sortByDue = function (a, b) { return (a.due - b.due) || String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN'); };
+    var sortByDue = function (a, b) { return (a.due - b.due) || ((b.createdAt || 0) - (a.createdAt || 0)); };
+    /* 未完成 / 已完成降序（due 晚的在前，同 due 创建时间新的在前） */
+    var sortDesc = function (a, b) { return (b.due - a.due) || ((b.createdAt || 0) - (a.createdAt || 0)) || String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN'); };
     Object.keys(byDay).sort().forEach(function (k) {
       var items = byDay[k];
-      var g = groupThree(items, sortByDue);
+      var g = groupThree(items, sortByDue, sortDesc, sortDesc);
       var wkItem = items.filter(function (t) { return t.courseKey && t.weekNo; })[0];
       var noon = new Date(k + 'T12:00:00').getTime();
       var head = '# ' + k + ' ' + weekCnFull(noon);
@@ -138,7 +142,9 @@
 
     var noDue = todos.filter(function (t) { return t && !t.due; });
     if (noDue.length) {
-      var ng = groupThree(noDue, function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0) || String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN'); });
+      var noDueAsc = function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); };
+      var noDueDesc = function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); };
+      var ng = groupThree(noDue, noDueAsc, noDueDesc, noDueDesc);
       var nSub = '对应手机「日程」· **无时间日程** · 共 **' + noDue.length + '** 项（未开始 ' + ng.unstarted.length + ' · 未完成 ' + ng.unfinished.length + ' · 已完成 ' + ng.done.length + '）';
       out[FILE_UNSCHED] = '# 未安排时间\n\n' + nSub + '\n\n' + NOTE + '\n\n---\n\n' + renderThree(ng);
     }
