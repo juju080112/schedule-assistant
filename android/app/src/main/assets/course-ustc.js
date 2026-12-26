@@ -291,7 +291,19 @@
   }
 
   /* ============ 结果推送（JavascriptInterface 优先，window 变量备份） ============ */
+  function reportProgress(msg) {
+    try {
+      if (global.Android && typeof global.Android.importProgress === 'function') global.Android.importProgress(msg);
+    } catch (e) {}
+  }
+
+  function stopPoll() {
+    running = false;
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  }
+
   function send(report) {
+    stopPoll();
     var s;
     try { s = JSON.stringify(report); } catch (e) { return; }
     global.__aitodoLastResult = s;
@@ -302,16 +314,65 @@
 
   /* ============ 主流程 ============ */
   var running = false;
+  var pollTimer = null;
+
+  /* v1.10.1：教务课表总览页 /for-std/course-table 的 URL 末段就是 course-table（不是数字 id），
+     但页面里有学期下拉 .item[data-value] / #allSemesters，且内联脚本含 var studentId = 数字（或 currentURI=/info/数字）。
+     兼容三种形态：
+       A. 落地总览页 /course-table        -> 学期 select/.item + 页面里的 studentId/info/xxx 直接拼接口
+       B. 详情/打印视图 /info/{id}         -> pathname 里的 id + 学期 select/.item
+       C. 旧版末段纯数字 /xxx/{id}         -> 原兼容逻辑
+     startDate 缺省时返回空串，上层沿用本地校历 week1Sunday。 */
+  function extractStudentTableId(html, pathname) {
+    var m = /\/(?:info|print-data|print)\/(\d+)/.exec(pathname);
+    if (m) return m[1];
+    var segs = String(pathname || '').split('/').filter(Boolean);
+    var last = segs.length ? segs[segs.length - 1] : '';
+    if (/^\d+$/.test(last)) return last;
+    if (html) {
+      var mVar = /var\s+studentId\s*=\s*(\d+)/.exec(html);
+      if (mVar) return mVar[1];
+      var mUri = /currentURI\s*=\s*['"][^'"]*\/(?:info|print)\/(\d+)['"]/.exec(html);
+      if (mUri) return mUri[1];
+      var mPath = /\/for-std\/course-table\/(?:info|print)\/(\d+)/.exec(html);
+      if (mPath) return mPath[1];
+      var mPrint = /\/print-data\/(\d+)/.exec(html);
+      if (mPrint) return mPrint[1];
+    }
+    var a = document.querySelector('a[href*="course-table/info/"], a[href*="course-table/print/"]');
+    if (a) {
+      var mA = /\/(?:info|print)\/(\d+)/.exec(a.getAttribute('href') || '');
+      if (mA) return mA[1];
+    }
+    return null;
+  }
+
+  function extractSemesterId(pathname) {
+    var sel = document.getElementById('allSemesters');
+    if (sel && sel.value && /^\d+$/.test(String(sel.value))) return String(sel.value);
+    var items = document.getElementsByClassName('item');
+    for (var i = 0; i < items.length; i++) {
+      var v = items[i] && items[i].dataset ? items[i].dataset.value : '';
+      if (v && /^\d+$/.test(String(v))) return String(v);
+    }
+    var mp = /\/semester\/(\d+)/.exec(String(pathname || ''));
+    if (mp) return mp[1];
+    return null;
+  }
 
   function elementsReady() {
-    var semesterElem = document.getElementsByClassName('item')[0];
-    var startDateElem = document.getElementById('startDate');
-    var segs = location.pathname.split('/').filter(Boolean);
-    var id = segs.length ? segs[segs.length - 1] : null;
-    return (semesterElem && semesterElem.dataset && semesterElem.dataset.value &&
-            startDateElem && id && /\d/.test(String(id)))
-      ? { semId: semesterElem.dataset.value, startDateText: (startDateElem.textContent || '').trim(), id: id }
-      : null;
+    var host = String(location.hostname || '');
+    if (host.indexOf('jw.ustc.edu.cn') < 0) return null;
+    var pathname = location.pathname || '';
+    if (pathname.indexOf('course-table') < 0 && pathname.indexOf('semester') < 0) return null;
+    var semId = extractSemesterId(pathname);
+    var html = '';
+    try { html = document.documentElement ? document.documentElement.innerHTML : ''; } catch (e) {}
+    var stId = extractStudentTableId(html, pathname);
+    if (!semId || !stId) return null;
+    var sd = document.getElementById('startDate');
+    var sdText = sd ? (sd.textContent || '').trim() : '';
+    return { semId: semId, id: stId, startDateText: sdText };
   }
 
   function attempt(ready) {
@@ -381,31 +442,33 @@
     go();
   }
 
-  global.__aitodoUstcReset = function () { running = false; };
+  global.__aitodoUstcReset = function () {
+    stopPoll();
+    try { global.__aitodoLastResult = null; } catch (e) {}
+  };
 
   global.__aitodoUstcStart = function () {
     if (running) return;
     running = true;
-    var tries = 0, diagSent = false;
-    var timer = setInterval(function () {
+    var tries = 0, diagSent = false, loggedReady = false;
+    pollTimer = setInterval(function () {
+      if (!running) { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } return; }
       tries++;
-      if (global.__aitodoLastResult) { clearInterval(timer); return; } /* 已有结果：停止 */
-      if (tries > 240) { clearInterval(timer); return; } /* 最多等 2 分钟 */
+      if (tries > 600) { stopPoll(); return; } /* 最多守候 5 分钟，绝不主动把用户踢出窗口 */
       var ready = elementsReady();
       if (ready) {
-        clearInterval(timer);
+        stopPoll();
+        reportProgress('已进入课表页，正在读取课表数据…');
         attempt(ready);
-      } else if (tries === 120 && !diagSent) {
-        diagSent = true;
-        send({
-          ok: false, strategy: 'ustc-api', courses: [],
-          error: '当前页面不是课表页（未检测到学期/开学日期元素）。请进入「我的课表」页面（地址含 course-table）后再抓取。',
-          debug: {
-            steps: ['url=' + location.href,
-                    'hasItem=' + !!document.getElementsByClassName('item')[0],
-                    'hasStartDate=' + !!document.getElementById('startDate')]
-          }
-        });
+      } else {
+        if (!loggedReady && tries % 10 === 1) {
+          loggedReady = true;
+          reportProgress('等待进入「我的课表」页面…（也可手动进入后点「重新同步」）');
+        }
+        if (tries === 120 && !diagSent) {
+          diagSent = true;
+          reportProgress('暂未识别到课表数据（当前地址不含课表数据入口）。进入「我的课表」后会自动读取，也可点「重新同步」。');
+        }
       }
     }, 500);
   };

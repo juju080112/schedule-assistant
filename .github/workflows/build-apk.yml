@@ -67,6 +67,9 @@ jobs:
       - name: Cloud markdown test
         run: node tools/cloud-md-test.js
 
+      - name: Course inject script test
+        run: node tools/course-ustc-script-test.js
+
       # 把 www/ 同步进原生工程（生成 capacitor-cordova-android-plugins 与 assets/public）
       - name: Capacitor sync
         run: npx cap sync android

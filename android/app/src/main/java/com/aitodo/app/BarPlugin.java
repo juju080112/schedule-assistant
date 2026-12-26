@@ -78,7 +78,7 @@ public class BarPlugin extends Plugin {
             call.resolve();
             return;
         }
-        final int bg = Color.parseColor(dark ? "#0F1216" : "#F1F3F5");
+        final int bg = Color.parseColor(dark ? "#0F1216" : "#FFFFFF");
         act.runOnUiThread(() -> {
             try {
                 Window w = act.getWindow();

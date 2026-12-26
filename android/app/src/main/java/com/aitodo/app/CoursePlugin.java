@@ -265,6 +265,7 @@ public class CoursePlugin extends Plugin {
     @PluginMethod
     public void clearState(PluginCall call) {
         CourseAutoSync.clearState(getContext());
+        CourseSessionCookies.clear(getContext());
         call.resolve();
     }
 
@@ -275,6 +276,7 @@ public class CoursePlugin extends Plugin {
             CookieManager cm = CookieManager.getInstance();
             cm.removeAllCookies(null);
             cm.flush();
+            CourseSessionCookies.clear(getContext());
         } catch (Exception ignored) {}
         try {
             WebStorage.getInstance().deleteAllData();

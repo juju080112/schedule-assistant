@@ -4,8 +4,11 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -78,6 +81,7 @@ public class CourseLoginActivity extends Activity {
     /** 已完成（成功返回或取消）后忽略后续推送 */
     private boolean completed = false;
     private boolean genericInjected = false;
+    private boolean pageFailed = false;
     /** 备份轮询是否在跑 */
     private boolean polling = false;
     private int pollLeft = 0;
@@ -96,27 +100,28 @@ public class CourseLoginActivity extends Activity {
         }
 
         setContentView(buildUi());
+        AppWindow.fit(this);
 
         String url = getIntent().getStringExtra(EXTRA_URL);
         if (TextUtils.isEmpty(url)) url = DEFAULT_URL;
 
         configureWebView();
+        CourseSessionCookies.restore(this);
         webView.loadUrl(url);
         startBackupPoll();
     }
 
     /* ============ 界面（纯代码构建，保持与 App 主题一致） ============ */
     private View buildUi() {
-        int primary = Color.parseColor("#0A59F7");
-        int border = Color.parseColor("#E5E8EC");
-        int textSub = Color.parseColor("#8A919F");
-        int textMain = Color.parseColor("#182431");
+        int primary = Color.parseColor("#0967E8");
+        int border = Color.parseColor("#E9ECF1");
+        int textSub = Color.parseColor("#606978");
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        root.setBackgroundColor(Color.parseColor("#F1F3F5"));
+        root.setBackgroundColor(Color.WHITE);
 
         webView = new WebView(this);
         LinearLayout.LayoutParams wvLp = new LinearLayout.LayoutParams(
@@ -125,10 +130,13 @@ public class CourseLoginActivity extends Activity {
         root.addView(webView);
 
         /* 底部面板 */
+        View divider = new View(this);
+        divider.setBackgroundColor(border);
+        root.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackgroundColor(Color.WHITE);
-        panel.setPadding(dp(14), dp(10), dp(14), dp(14));
+        panel.setPadding(dp(18), dp(6), dp(18), dp(14));
         root.addView(panel, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -138,10 +146,10 @@ public class CourseLoginActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(3)));
 
         status = new TextView(this);
-        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         status.setTextColor(textSub);
         status.setPadding(0, dp(9), 0, dp(9));
-        status.setText("登录成功进入「我的课表」后会自动抓取并返回，无需手动操作；也可随时点「重新抓取」。");
+        status.setText("登录后会自动同步课表并返回。");
         panel.addView(status, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -152,38 +160,37 @@ public class CourseLoginActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         btnGrab = new Button(this);
-        btnGrab.setText("重新抓取");
+        btnGrab.setText("重新同步");
         btnGrab.setTextColor(Color.WHITE);
         btnGrab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         btnGrab.setTypeface(Typeface.DEFAULT_BOLD);
-        btnGrab.setBackgroundColor(primary);
-        btnGrab.setPadding(0, dp(13), 0, dp(13));
+        styleAction(btnGrab, primary);
         btnGrab.setOnClickListener(v -> startGrab());
         LinearLayout.LayoutParams grabLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         row.addView(btnGrab, grabLp);
 
         Button btnClose = new Button(this);
         btnClose.setText("关闭");
-        btnClose.setTextColor(textMain);
-        btnClose.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        btnClose.setBackgroundColor(Color.parseColor("#F1F3F5"));
-        btnClose.setPadding(dp(14), dp(13), dp(14), dp(13));
+        btnClose.setTextColor(primary);
+        btnClose.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        styleAction(btnClose, Color.parseColor("#EDF5FF"));
         btnClose.setOnClickListener(v -> finishCancel("用户取消"));
         LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         closeLp.leftMargin = dp(8);
         row.addView(btnClose, closeLp);
 
-        /* 顶部细线，视觉上与网页区分开 */
-        View divider = new View(this);
-        divider.setBackgroundColor(border);
-        LinearLayout outer = new LinearLayout(this);
-        outer.setOrientation(LinearLayout.VERTICAL);
-        outer.setLayoutParams(new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        outer.addView(root, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        return outer;
+        return root;
+    }
+
+    private void styleAction(Button button, int color) {
+        GradientDrawable surface = new GradientDrawable();
+        surface.setCornerRadius(dp(16));
+        surface.setColor(color);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x240F57BB), surface, null));
+        button.setStateListAnimator(null);
+        button.setMinHeight(dp(48));
+        button.setPadding(dp(16), dp(11), dp(16), dp(11));
     }
 
     private int dp(int v) {
@@ -238,6 +245,7 @@ public class CourseLoginActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                pageFailed = false;
                 if (!completed) setStatus("正在加载：" + hostOf(url));
             }
 
@@ -245,19 +253,25 @@ public class CourseLoginActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 progress.setVisibility(View.GONE);
                 if (completed) return;
-                injectAutoScript();
-                String lower = url == null ? "" : url.toLowerCase();
-                String title = view.getTitle() == null ? "" : view.getTitle();
-                boolean onSchedule = false;
-                for (String k : SCHEDULE_HINTS) {
-                    if (lower.contains(k.toLowerCase()) || title.contains("课表")) { onSchedule = true; break; }
+                String uStr = url == null ? "" : url;
+                /* 失败页（ERR_NAME_NOT_RESOLVED 等）URL 仍含 course-table，不能当作课表页 */
+                if (pageFailed || uStr.startsWith("chrome-error://")) {
+                    setStatus("页面加载失败，请确认已连校园网/VPN 后点「重新同步」重试。");
+                    btnGrab.setEnabled(true);
+                    return;
                 }
+                String host = hostOf(url);
+                boolean onJw = host != null && host.indexOf("jw.ustc.edu.cn") >= 0;
+                if (onJw) injectAutoScript();
+                String lower = uStr.toLowerCase();
+                String title = view.getTitle() == null ? "" : view.getTitle();
+                boolean onSchedule = onJw && (lower.contains("course-table") || lower.contains("schedule") || title.contains("课表"));
                 if (onSchedule) {
-                    setStatus("✔ 已进入课表页，正在自动抓取…（无需任何操作）");
+                    setStatus("已进入课表页，正在自动获取课表数据…");
                 } else if (lower.contains("id.ustc.edu.cn") || lower.contains("passport.ustc.edu.cn")) {
-                    setStatus("请在上方页面亲手输入学工号与密码登录，登录后会自动跳回课表页并抓取。");
+                    setStatus("请在学校页面登录。登录成功后会自动同步课表。");
                 } else {
-                    setStatus("已打开：" + safeTitle(title) + "。请进入「我的课表」页面，会自动抓取。");
+                    setStatus("当前页面为「" + safeTitle(title) + "」。进入「我的课表」后会自动同步。");
                 }
                 btnGrab.setEnabled(true);
             }
@@ -265,7 +279,9 @@ public class CourseLoginActivity extends Activity {
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request != null && request.isForMainFrame()) {
-                    setStatus("页面加载失败，请检查网络（校外可能需要 VPN）后重试。");
+                    pageFailed = true;
+                    setStatus("页面加载失败，请检查网络（校外可能需要 VPN）后点「重新同步」重试。");
+                    btnGrab.setEnabled(true);
                 }
             }
 
@@ -292,7 +308,7 @@ public class CourseLoginActivity extends Activity {
             }
         } catch (Exception ignored) {}
         webView.evaluateJavascript(ustcScript
-                + "\n;" + cfg
+                + "\n;window.__aitodoLastResult=null;" + cfg
                 + "window.__aitodoUstcReset && window.__aitodoUstcReset();"
                 + "window.__aitodoUstcStart && window.__aitodoUstcStart();", null);
         android.util.Log.d("CourseSync", "auto script injected");
@@ -305,14 +321,20 @@ public class CourseLoginActivity extends Activity {
         if (completed) return;
         genericInjected = false;
         btnGrab.setEnabled(false);
-        setStatus("正在重新抓取（仅读取课表数据，不涉及账号密码）…");
+        pageFailed = false;
+        setStatus("正在重新同步课表…");
+        webView.evaluateJavascript("window.__aitodoLastResult=null;", null);
         injectAutoScript();
 
         handler.postDelayed(() -> {
-            if (completed || genericInjected) return;
+            if (completed) return;
+            btnGrab.setEnabled(true);
+            if (genericInjected) return;
+            String curUrl = webView.getUrl() == null ? "" : webView.getUrl();
+            /* 登录认证页不跑通用 DOM 兜底，避免在登录表单上抓出垃圾结果 */
+            if (curUrl.contains("id.ustc.edu.cn") || curUrl.contains("passport.ustc.edu.cn")) return;
             genericInjected = true;
             if (extractScript != null) {
-                /* v1.7.7：不再向用户暴露诊断开关，诊断信息恒定按需最小化采集 */
                 String boot = extractScript
                         + "\n;if (!window.__aitodoLastResult) window.__aitodoExtract(function(s){ if (!window.__aitodoLastResult) window.__aitodoLastResult = s; },{skeleton:false});";
                 webView.evaluateJavascript(boot, null);
@@ -329,14 +351,19 @@ public class CourseLoginActivity extends Activity {
             @Override
             public void run() {
                 if (completed || webView == null) return;
-                if (pollLeft-- <= 0) { polling = false; return; }
+                if (pollLeft-- <= 0) { polling = false; btnGrab.setEnabled(true); return; }
                 webView.evaluateJavascript("window.__aitodoLastResult", value -> {
-                    if (completed) return;
+                    if (completed || webView == null) return;
                     if (value != null && value.length() > 2 && !value.equals("null")) {
-                        completeWith(unquoteJsonString(value));
-                    } else {
-                        handler.postDelayed(this, 1000);
+                        String payload = unquoteJsonString(value);
+                        if (isOkPayload(payload)) {
+                            completeWith(payload);
+                            return;
+                        }
+                        /* 失败诊断字符串不触发完成，清掉继续等 */
+                        webView.evaluateJavascript("window.__aitodoLastResult=null;", null);
                     }
+                    handler.postDelayed(this, 1000);
                 });
             }
         };
@@ -347,9 +374,29 @@ public class CourseLoginActivity extends Activity {
     private class PageBridge {
         @JavascriptInterface
         public void importCourse(String payload) {
-            if (payload == null || payload.isEmpty()) return; // 页面 fetch 失败会发空串，忽略，等重试/诊断
+            if (payload == null || payload.isEmpty()) return;
             android.util.Log.d("CourseSync", "importCourse: " + payload.length() + " chars");
-            handler.post(() -> completeWith(payload));
+            handler.post(() -> {
+                if (completed) return;
+                if (isOkPayload(payload)) {
+                    completeWith(payload);
+                } else {
+                    /* 失败结果绝不关闭登录窗口：如实显示原因并清掉备份变量，留给用户重试或继续导航 */
+                    String err = "";
+                    try { err = new org.json.JSONObject(payload).optString("error", ""); } catch (Exception ignored) {}
+                    if (err == null || err.length() == 0) err = "返回数据未通过校验";
+                    if (err.length() > 90) err = err.substring(0, 90);
+                    setStatus("暂未抓到：" + err + "（可继续进入课表页或点「重新同步」）");
+                    btnGrab.setEnabled(true);
+                    if (webView != null) webView.evaluateJavascript("window.__aitodoLastResult=null;", null);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void importProgress(String msg) {
+            if (msg == null || msg.isEmpty()) return;
+            handler.post(() -> { if (!completed) setStatus(msg); });
         }
 
         @JavascriptInterface
@@ -364,6 +411,9 @@ public class CourseLoginActivity extends Activity {
         if (completed || payload == null || payload.isEmpty()) return;
         completed = true;
         if (pollTask != null) handler.removeCallbacks(pollTask);
+        /* 会话刚验证有效时立即把 Cookie 落盘，避免进程被杀或覆盖安装时内存会话丢失 */
+        try { CookieManager.getInstance().flush(); } catch (Exception ignored) {}
+        CourseSessionCookies.save(this);
         android.util.Log.d("CourseSync", "completeWith: payload=" + payload.length() + " chars");
 
         /* 落盘备份（getCourseRaw 兜底通道用），失败不影响主通道 */
@@ -382,6 +432,16 @@ public class CourseLoginActivity extends Activity {
         } catch (Exception ignored) {}
         setResult(Activity.RESULT_OK, data);
         finish();
+    }
+
+    private boolean isOkPayload(String payload) {
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(payload);
+            org.json.JSONArray cs = o.optJSONArray("courses");
+            return o.optBoolean("ok", false) && cs != null && cs.length() > 0;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private void finishCancel(String reason) {

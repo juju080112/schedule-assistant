@@ -1,495 +1,457 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#ffffff">
   <title>日程助手</title>
-  <!-- v1.9.18：固定浅色主题 -->
-  <script>
-    (function () {
-      try { document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}
-    })();
-  </script>
   <link rel="stylesheet" href="css/style.css">
-  <link rel="stylesheet" href="css/liquid-glass.css">
-  <script src="lib/pdf.min.js" defer></script>
-  <script src="lib/mammoth.browser.min.js" defer></script>
 </head>
 <body>
-  <!-- 动态背景视频层（v1.9.22） -->
-  <div id="bgVideoWrap" class="bg-video-wrap" hidden>
-    <video id="bgVideo" muted loop playsinline preload="auto"></video>
-    <div class="bg-video-scrim"></div>
-  </div>
-  <!-- 页面：智能解析 -->
-  <div class="page" id="page-input">
+  <main class="page active" id="page-schedule">
     <header class="header">
-      <h1>智能解析</h1>
-      <button class="header-action" id="btnClearParse" type="button">清空</button>
-    </header>
-    <div class="content">
-      <textarea id="inputText" rows="7" placeholder="例如：&#10;明天下午3点和张总开会讨论Q4预算；周五前提交项目周报；10月1日提醒我给妈妈买生日礼物……&#10;&#10;也可以直接粘贴会议纪要、聊天记录等"></textarea>
-      <div class="attach-row">
-        <button class="btn-icon" id="btnPickImage" title="选择图片">🖼️ 图片</button>
-        <button class="btn-icon" id="btnPickFile" title="选择文件">📄 文件</button>
-        <input type="file" id="fileImage" accept="image/*" hidden>
-        <input type="file" id="fileDoc" accept=".pdf,.docx,.txt,.md,.csv,.json" hidden>
+      <div class="page-title" id="agendaTitle">
+        <h1>日程</h1>
+        <button class="round glass" id="btnSearch" aria-label="搜索日程" data-icon="search"></button>
+        <button class="round glass" id="btnCalendar" aria-label="按日期查看" data-icon="date"></button>
       </div>
-      <div id="attachList" class="attach-list"></div>
-      <button class="btn-primary" id="btnParse">✨ AI 生成日程事项</button>
-      <div id="parseStatus" class="status"></div>
-      <div id="parseResult" class="result-card" hidden>
-        <h3>解析结果</h3>
-        <div id="resultTodos"></div>
-        <div class="result-actions">
-          <button class="btn-primary" id="btnSaveResult">✔ 保存到日程</button>
-          <button class="btn-ghost" id="btnDiscardResult">丢弃</button>
-        </div>
+      <div class="page-title search-bar" id="searchBar" hidden>
+        <label class="search-field" data-icon="search">
+          <input id="scheduleSearch" type="search" placeholder="搜索日程或备注" aria-label="搜索日程或备注" autocomplete="off" enterkeyhint="search">
+        </label>
+        <button id="closeSearch" class="text-btn">取消</button>
       </div>
-    </div>
-  </div>
-
-  <!-- 页面：日程（含待办事项） -->
-  <div class="page active" id="page-schedule">
-    <header class="header">
-      <h1>日程</h1>
-      <div class="sch-tabs" id="schTabs">
-        <button class="sch-tab active" data-stab="unstarted" type="button">未开始 <span class="sch-cnt" id="cntUnstarted">0</span></button>
-        <button class="sch-tab" data-stab="unfinished" type="button">未完成 <span class="sch-cnt" id="cntUnfinished">0</span></button>
-        <button class="sch-tab" data-stab="done" type="button">已完成 <span class="sch-cnt" id="cntDone">0</span></button>
+      <div class="sch-tabs segment" id="schTabs" role="group" aria-label="日程状态">
+        <button class="sch-tab active" data-stab="unstarted" aria-pressed="true">未开始<span id="cntUnstarted">0</span></button>
+        <button class="sch-tab" data-stab="unfinished" aria-pressed="false">未完成<span id="cntUnfinished">0</span></button>
+        <button class="sch-tab" data-stab="done" aria-pressed="false">已完成<span id="cntDone">0</span></button>
+      </div>
+      <div class="filter-row" id="scheduleFilter" hidden>
+        <button id="clearDate" data-icon="x" class="chip"></button>
       </div>
     </header>
-    <div class="content">
-      <div class="quick-add">
-        <input type="text" id="quickAddInput" placeholder="快速添加待办，回车保存" autocomplete="off" autocapitalize="off" spellcheck="false">
-        <button class="quick-add-btn" id="quickAddBtn" type="button" aria-label="添加待办">＋</button>
-      </div>
+    <div class="content" id="agendaScroll">
       <div id="scheduleScrollBody">
-      <div id="scheduleEmpty" class="empty-state" hidden>
-        <div class="empty-ico">🗓️</div>
-        <div class="empty-title">还没有日程</div>
-        <div class="empty-desc">把通知、截图或文件交给 AI，或在上面直接输入一条。</div>
-        <button class="btn-primary" id="emptyParse" type="button">去解析一条通知</button>
-      </div>
-      <div id="paneUnstarted">
-        <div id="courseScheduleBlock" hidden>
-          <div class="date-head">本周课程</div>
-          <div id="courseScheduleList" class="list"></div>
+        <div id="scheduleEmpty" class="empty-state" hidden>
+          <span id="emptyIcon" class="illustration" data-icon="agenda"></span>
+          <h2 id="emptyTitle">还没有日程</h2>
+          <p id="emptyDesc">点右下角的加号，记下第一件事。</p>
+          <button class="btn-soft" id="emptyParse" data-icon="scan">从通知中提取</button>
         </div>
-        <div id="scheduleList" class="list"></div>
-        <div id="unschedBlock" hidden>
-          <div class="date-head">未安排时间</div>
-          <div id="unschedList" class="list"></div>
-        </div>
-        <div id="unstartedEmpty" class="empty-tip" hidden>「未开始」里没有待进行的日程（到期未手动标记的也会留在这里）</div>
-      </div>
-      <div id="unfinishedBlock" hidden>
-        <div id="unfinishedList" class="list"></div>
-        <div id="unfinishedEmpty" class="empty-tip" hidden>还没有手动标记为「未完成」的日程</div>
-      </div>
-      <div id="doneBlock" hidden>
-        <div class="date-head">已完成（<span id="doneCount">0</span>）<button class="done-clear" id="btnClearDone">一键清理</button></div>
-        <div id="doneList" class="list"></div>
-        <div id="doneEmpty" class="empty-tip" hidden>还没有已完成的日程</div>
-      </div>
+        <div id="scheduleList"></div>
+        <button class="text-btn danger" id="btnClearDone" hidden data-icon="bin">清理全部已完成日程</button>
       </div>
     </div>
-  </div>
+  </main>
 
-  <!-- 页面：课程表（v1.7.3，MyUSTC 式周课表网格） -->
-  <div class="page" id="page-coursetable">
-    <header class="header ct-header">
-      <h1>课程表</h1>
-      <button class="ct-sync" id="btnCtSync" type="button">🔄 同步</button>
+  <main class="page" id="page-input">
+    <header class="header">
+      <div class="page-title">
+        <h1>智能解析</h1>
+        <button class="text-btn" id="btnClearParse">清空</button>
+      </div>
+    </header>
+    <div class="content">
+      <div class="compose-panel surface">
+        <label for="inputText" class="compose-label">通知内容</label>
+        <textarea id="inputText" rows="6" placeholder="粘贴通知、聊天记录，或添加截图和文件。" spellcheck="false"></textarea>
+        <div id="attachList" class="attach-list"></div>
+        <div class="attach-row">
+          <button class="btn-soft" id="btnPickImage" data-icon="image">图片</button>
+          <button class="btn-soft" id="btnPickFile" data-icon="file">文件</button>
+          <input type="file" id="fileImage" accept="image/*" hidden>
+          <input type="file" id="fileDoc" accept=".pdf,.docx,.txt,.md,.csv,.json" hidden>
+        </div>
+      </div>
+      <button class="btn-primary" id="btnParse" data-icon="stars">提取日程</button>
+      <div id="parseStatus" role="status" class="status"></div>
+      <div id="parseResult" hidden>
+        <h2>识别结果 <span id="parseCount"></span></h2>
+        <div id="resultTodos" class="surface"></div>
+        <div class="result-actions">
+          <button class="btn-ghost" id="btnDiscardResult">丢弃</button>
+          <button class="btn-primary" id="btnSaveResult">保存到日程</button>
+        </div>
+      </div>
+      <p class="parse-tip" id="parseTip">可一次提取多件事，确认后再保存。<br>支持 PDF、DOCX、文本和图片</p>
+    </div>
+  </main>
+
+  <main class="page" id="page-coursetable">
+    <header class="header">
+      <div class="page-title">
+        <h1>课程表</h1>
+        <button class="glass header-btn" id="btnCtSync" data-icon="sync">同步</button>
+      </div>
+      <div class="ct-weekbar" id="ctWeekBar">
+        <div class="ct-weekinfo" aria-live="polite">
+          <div class="ct-weeklabel" id="ctWeekLabel"></div>
+          <div class="ct-range" id="ctWeekRange"></div>
+        </div>
+        <button class="ct-nav" id="ctPrev" aria-label="上一周" data-icon="back"></button>
+        <button class="ct-now" id="ctNow">本周</button>
+        <button class="ct-nav" id="ctNext" aria-label="下一周" data-icon="next"></button>
+        <button class="ct-nav" id="ctAll" aria-label="全部课程" aria-pressed="false" data-icon="list"></button>
+      </div>
     </header>
     <div class="content ct-content">
-      <div class="ct-weekbar">
-        <div class="ct-weekinfo">
-          <div class="ct-weeklabel" id="ctWeekLabel">—</div>
-          <div class="ct-range" id="ctWeekRange">—</div>
-        </div>
-        <button class="ct-nav" id="ctPrev" type="button" aria-label="上一周">‹</button>
-        <button class="ct-now" id="ctNow" type="button">本周</button>
-        <button class="ct-nav" id="ctNext" type="button" aria-label="下一周">›</button>
-        <button class="ct-nav" id="ctAll" type="button">全</button>
-      </div>
       <div id="ctEmpty" class="empty-state" hidden>
-        <div class="empty-ico">📚</div>
-        <div class="empty-title">尚未同步课表</div>
-        <div class="empty-desc">登录教务系统后，App 会把整学期课表展开成日程与提醒。</div>
-        <button class="btn-primary" id="ctEmptySync" type="button">同步课表</button>
+        <span class="illustration" data-icon="grid"></span>
+        <h2>还没有课表</h2>
+        <p>登录教务系统，同步本学期的课程、地点和上课时间。</p>
+        <button class="btn-primary" id="ctEmptySync">同步课表</button>
       </div>
       <div class="ct-grid" id="ctGrid"></div>
     </div>
-  </div>
+  </main>
 
-  <!-- 页面：AI 助手（v1.5.0） -->
-  <div class="page" id="page-chat">
+  <main class="page" id="page-chat">
     <header class="header">
-      <h1>AI 助手</h1>
-      <button class="chat-clear" id="btnChatClear">新对话</button>
+      <div class="page-title">
+        <h1>AI 助手</h1>
+        <button class="glass header-btn" id="btnChatClear" data-icon="newchat">新对话</button>
+      </div>
     </header>
-    <div id="chatList" class="chat-list"></div>
-    <div class="chat-input-row">
-      <input type="text" id="chatInput" placeholder="例如：明天下午3点提醒我交作业" autocomplete="off">
-      <button id="btnChatSend">➤</button>
+    <div id="chatList" class="chat-list content" role="log" aria-label="对话记录"></div>
+    <div class="chat-input-row glass">
+      <input type="text" id="chatInput" aria-label="发消息" placeholder="问课表，或安排一件事…" autocomplete="off" enterkeyhint="send">
+      <button id="btnChatSend" aria-label="发送" data-icon="send"></button>
     </div>
-  </div>
+  </main>
 
-  <!-- 页面：设置（v1.6.0 主菜单 + 全屏子页） -->
-  <div class="page" id="page-settings">
-    <header class="header">
-      <h1>设置</h1>
-    </header>
+  <main class="page" id="page-settings">
+    <header class="header"><div class="page-title"><h1>设置</h1></div></header>
     <div class="content">
-      <div class="set-menu">
-        <button class="set-link" data-sub="appearance" type="button"><span class="set-ico">🎨</span><span class="set-name">外观</span><span class="chev">›</span></button>
-        <button class="set-link" data-sub="ai" type="button"><span class="set-ico">✨</span><span class="set-name">AI 配置</span><span class="chev">›</span></button>
-        <button class="set-link" data-sub="course" type="button"><span class="set-ico">📚</span><span class="set-name">课表同步</span><span class="chev">›</span></button>
-        <button class="set-link" data-sub="cloud" type="button"><span class="set-ico">☁️</span><span class="set-name">云盘同步</span><span class="chev">›</span></button>
-        <button class="set-link" data-sub="notify" type="button"><span class="set-ico">🔔</span><span class="set-name">通知与提醒</span><span class="chev">›</span></button>
-        <button class="set-link" data-sub="guide" type="button"><span class="set-ico">📖</span><span class="set-name">使用指南</span><span class="chev">›</span></button>
-        <button class="set-link" data-sub="data" type="button"><span class="set-ico">🗂️</span><span class="set-name">数据管理</span><span class="chev">›</span></button>
+      <h2 class="section-label">服务与同步</h2>
+      <div class="set-menu surface">
+        <button class="set-link" data-sub="ai"><span class="set-ico" data-icon="stars"></span>AI 配置<span class="set-status" id="aiSummary"></span><span data-icon="next"></span></button>
+        <button class="set-link" data-sub="course"><span class="set-ico" data-icon="grid"></span>课表同步<span class="set-status" id="courseSummary"></span><span data-icon="next"></span></button>
+        <button class="set-link" data-sub="cloud"><span class="set-ico" data-icon="cloud"></span>云盘同步<span class="set-status" id="cloudSummary"></span><span data-icon="next"></span></button>
       </div>
-      <p class="version">日程助手 v1.9.64</p>
+      <h2 class="section-label">通用</h2>
+      <div class="set-menu surface">
+        <button class="set-link" data-sub="notify"><span class="set-ico" data-icon="bell"></span>通知与提醒<span class="set-status"></span><span data-icon="next"></span></button>
+        <button class="set-link" data-sub="guide"><span class="set-ico" data-icon="book"></span>使用指南<span class="set-status"></span><span data-icon="next"></span></button>
+        <button class="set-link" data-sub="data"><span class="set-ico" data-icon="folder"></span>数据管理<span class="set-status"></span><span data-icon="next"></span></button>
+      </div>
+      <p class="version">日程助手 v1.10.2</p>
     </div>
+  </main>
+
+  <div class="bottom-dock">
+    <nav class="tabbar glass" aria-label="主导航">
+      <button class="tab active" aria-current="page" data-page="page-schedule" data-icon="agenda">日程</button>
+      <button class="tab" data-page="page-input" data-icon="scan">解析</button>
+      <button class="tab" data-page="page-coursetable" data-icon="grid">课程表</button>
+      <button class="tab" data-page="page-chat" data-icon="chat">AI 助手</button>
+      <button class="tab" data-page="page-settings" data-icon="settings">设置</button>
+    </nav>
+    <button class="add-fab" id="newSchedule" aria-label="新建日程" data-icon="plus"></button>
   </div>
 
-  <!-- 底部导航 -->
-  <nav class="tabbar">
-    <button class="tab active" data-page="page-schedule"><span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span>日程</button>
-    <button class="tab" data-page="page-input"><span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3z"/><path d="M18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z"/></svg></span>解析</button>
-    <button class="tab" data-page="page-coursetable"><span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M8 3.5v3M16 3.5v3M3.5 10h17"/><path d="M8 13.5h2M14 13.5h2M8 17h2M14 17h2"/></svg></span>课程表</button>
-    <button class="tab" data-page="page-chat"><span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5a7.5 7.5 0 01-7.5 7.5H8l-3.5 2v-3.2A7.5 7.5 0 1120 11.5z"/><path d="M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01"/></svg></span>AI助手</button>
-    <button class="tab" data-page="page-settings"><span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19 12a7 7 0 00-.1-1l2-1.6-2-3.4-2.3 1a7 7 0 00-1.7-1L14.5 3h-5l-.4 2.5a7 7 0 00-1.7 1l-2.3-1-2 3.4 2 1.6a7 7 0 000 2l-2 1.6 2 3.4 2.3-1a7 7 0 001.7 1l.4 2.5h5l.4-2.5a7 7 0 001.7-1l2.3 1 2-3.4-2-1.6c.1-.3.1-.7.1-1z"/></svg></span>设置</button>
-  </nav>
-
-  <!-- 详情面板 -->
-  <div id="detailMask" class="mask" hidden>
-    <div class="sheet">
+  <!-- 日期筛选。选中日期后仍能在三个状态间切换。 -->
+  <div id="calendarMask" class="mask" hidden>
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="calendarTitle">
       <div class="sheet-header">
-        <h3 id="detailTitle">详情</h3>
-        <button class="del" id="detailClose">✕</button>
+        <h3 id="calendarTitle">按日期查看</h3>
+        <button id="calendarClose" class="round" aria-label="关闭日历" data-icon="x"></button>
       </div>
-      <div class="form-group">
-        <label>标题</label>
-        <input type="text" id="dTitle">
-      </div>
-      <div class="form-group" id="dBucketGroup">
-        <label>所在栏目</label>
-        <div class="seg-group" id="dBucketSeg">
-          <button type="button" class="seg-btn" data-b="unstarted">未开始</button>
-          <button type="button" class="seg-btn" data-b="unfinished">未完成</button>
-          <button type="button" class="seg-btn" data-b="done">已完成</button>
+      <div class="sheet-content">
+        <div class="month-bar">
+          <h2 id="monthTitle" aria-live="polite"></h2>
+          <button class="round" id="prevMonth" data-icon="back" aria-label="上个月"></button>
+          <button class="text-btn" id="todayFilter">今天</button>
+          <button class="round" id="nextMonth" data-icon="next" aria-label="下个月"></button>
+        </div>
+        <div class="month-grid month-labels"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
+        <div class="month-grid" id="monthDays"></div>
+        <div class="calendar-actions">
+          <button id="allDates" class="btn-ghost">全部日期</button>
+          <button id="noDate" class="btn-ghost" data-icon="inbox">未安排时间</button>
         </div>
       </div>
-      <div class="form-group">
-        <label>备注</label>
-        <textarea id="dDetail" rows="3"></textarea>
+    </section>
+  </div>
+
+  <!-- 新建和编辑共用表单。标题回车可直接创建，完整信息也可一次录入。 -->
+  <div id="detailMask" class="mask" hidden>
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+      <div class="sheet-header">
+        <button class="round" id="detailClose" aria-label="关闭" data-icon="x"></button>
+        <h3 id="detailTitle">日程详情</h3>
+        <button class="text-btn" id="dSave">保存</button>
       </div>
-      <div class="form-group">
-        <label>提醒时间（清空则不设提醒）</label>
-        <input type="datetime-local" id="dDue">
-        <div class="hint" id="dRemindHint"></div>
-      </div>
-      <div class="form-group" id="dSrcGroup" hidden>
-        <label>原始来源</label>
-        <button class="btn-ghost" id="dSrcView" type="button" style="margin-top:0">查看原文件</button>
-      </div>
-      <div class="form-group">
-        <label>创建时间</label>
+      <div class="sheet-content">
+        <div class="editor-box">
+          <input id="dTitle" type="text" aria-label="标题" placeholder="日程标题" autocomplete="off" enterkeyhint="done">
+          <textarea id="dDetail" rows="2" aria-label="备注" placeholder="添加备注" spellcheck="false"></textarea>
+        </div>
+        <div class="due-group">
+          <label for="dDue" data-icon="clock">时间</label>
+          <div class="when-picker">
+            <span id="whenText">选择日期和时间</span><span data-icon="down"></span>
+            <input type="datetime-local" id="dDue" aria-label="日程时间">
+          </div>
+          <button id="clearDue" class="round" data-icon="x" aria-label="清除时间" hidden></button>
+        </div>
+        <div class="shortcuts" id="timeShortcuts">
+          <button data-offset="60">1 小时后</button>
+          <button data-hour="20" data-day="0">今晚 8 点</button>
+          <button data-hour="9" data-day="1">明早 9 点</button>
+        </div>
+        <p class="hint" id="dRemindHint"></p>
+        <div id="dBucketGroup">
+          <div class="seg-group segment" id="dBucketSeg" role="group" aria-label="日程状态">
+            <button class="seg-btn" data-b="unstarted">未开始</button>
+            <button class="seg-btn" data-b="unfinished">未完成</button>
+            <button class="seg-btn" data-b="done">已完成</button>
+          </div>
+        </div>
+        <div class="detail-tools" id="dTools">
+          <button id="dCopy" data-icon="copy">复制标题和备注</button>
+          <button id="dSrcView" data-icon="file">查看原始来源</button>
+          <button id="dDelete" class="danger" data-icon="bin">删除日程</button>
+        </div>
         <p class="hint" id="dCreated"></p>
       </div>
-      <button class="btn-ghost" id="dCopy" type="button">复制标题和备注</button>
-      <button class="btn-primary" id="dSave">保存修改</button>
-      <button class="btn-ghost" id="dToggleDone" hidden>标记完成</button>
-      <div class="danger-zone">
-        <button class="btn-danger" id="dDelete">删除</button>
-      </div>
-    </div>
+    </section>
   </div>
 
-  <!-- 设置子页（全屏，点空白处或系统返回键回设置主页） -->
   <div id="settingsSub" class="mask" hidden>
-    <div class="sheet">
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="subTitle">
       <div class="sheet-header">
-        <button class="sub-back" id="subBack" type="button" aria-label="返回">‹</button>
+        <button class="round" id="subBack" aria-label="返回" data-icon="back"></button>
         <h3 id="subTitle">设置</h3>
       </div>
-      <div class="sub-pane" data-sub="appearance" hidden>
-        <div class="form-group">
-          <label>背景图片</label>
-          <div class="bg-image-row">
-            <button class="btn-ghost" id="bgPickImage" type="button">选择图片</button>
-            <button class="btn-ghost" id="bgRemoveImage" type="button" hidden>移除图片</button>
-          </div>
-          <input type="file" id="bgImageFile" accept="image/*" hidden>
-          <div class="hint" id="bgHint">选一张本地图片作为背景，自动压缩后只存本机；不选则用默认背景。</div>
-        </div>
-        <div class="form-group">
-          <label>动态背景（视频）</label>
-          <div class="bg-image-row">
-            <button class="btn-ghost" id="bgPickVideo" type="button">选择视频</button>
-            <button class="btn-ghost" id="bgRemoveVideo" type="button" hidden>移除视频</button>
-          </div>
-          <input type="file" id="bgVideoFile" accept="video/mp4,video/webm,video/*" hidden>
-          <div class="hint" id="bgVideoHint">选择 mp4 / webm，循环静音播放，切到后台自动暂停；视频只存本机。与背景图片二选一。</div>
-        </div>
-        <div class="form-group" id="bgStrengthGroup" hidden>
-          <label>背景强度</label>
-          <div class="bg-strength-row">
-            <input type="range" id="bgStrength" min="20" max="100" step="5" value="60">
-            <span id="bgStrengthVal">60%</span>
-          </div>
-          <div class="hint">数值越高背景越清晰，越低越柔和、文字越易读。</div>
-        </div>
-      </div>
-      <div class="sub-pane" data-sub="ai">
-        <div class="form-group">
-          <label>模型提供方</label>
-          <select id="setAiProvider"></select>
-          <div class="hint" id="aiProviderHint">不同提供方的 Key 分开保存，切换提供方不会丢失。</div>
-        </div>
-        <div class="form-group">
-          <label>协议</label>
-          <select id="setAiProtocol">
-            <option value="openai">OpenAI Chat Completions（兼容多数服务）</option>
-            <option value="anthropic">Anthropic Messages（Claude）</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label>接口地址 Base URL</label>
-          <input type="text" id="setAiBaseUrl" placeholder="https://api.openai.com/v1" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" inputmode="url">
-          <div class="hint">填到 <code>/v1</code> 或 <code>/v1beta</code> 一级；也可以直接粘贴完整的 <code>.../chat/completions</code> 或 <code>.../messages</code>。</div>
-        </div>
-        <div class="form-group">
-          <label>API Key <span class="req" id="aiKeyReq">*必填</span></label>
-          <div class="key-row">
-            <input type="password" id="setApiKey" placeholder="只保存在本机；本地服务可留空" autocomplete="off" spellcheck="false">
-            <button class="key-toggle" id="btnToggleKey" type="button">显示</button>
-          </div>
-        </div>
-        <div class="form-group">
-          <label>文本模型</label>
-          <input type="text" id="setTextModel" list="aiTextModels" placeholder="例如 gpt-4o-mini / deepseek-chat" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off">
-          <datalist id="aiTextModels"></datalist>
-          <div class="hint">可以直接输入模型 ID；下拉只是常用建议。</div>
-        </div>
-        <div class="form-group">
-          <label>图片理解模型（可留空）</label>
-          <input type="text" id="setVisionModel" list="aiVisionModels" placeholder="留空则只用文字解析" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off">
-          <datalist id="aiVisionModels"></datalist>
-        </div>
-        <details class="ai-advanced">
-          <summary>高级：额外请求头（JSON，可选）</summary>
+      <div class="sheet-content">
+        <div class="sub-pane" data-sub="ai">
           <div class="form-group">
-            <textarea id="setAiHeaders" rows="3" placeholder='{"X-Custom":"value"}' autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
-            <div class="hint">用于 OpenRouter 统计、Azure 的 <code>api-key</code> 等。API Key 已自动处理；这里同名的头会覆盖默认值。</div>
+            <label for="setAiProvider">模型提供方</label>
+            <select id="setAiProvider"></select>
+            <div class="hint" id="aiProviderHint">每个提供方的 Key 单独保存在本机。</div>
           </div>
-        </details>
-        <div class="privacy-note">
-          <b>说明</b>
-          <p>AI 助手（工具调用）需要模型支持 function calling；图片解析需要视觉模型。请求直接发往你选择的提供方，不经过本项目服务器。</p>
+          <div class="form-group">
+            <label for="setAiProtocol">协议</label>
+            <select id="setAiProtocol">
+              <option value="openai">OpenAI Chat Completions（兼容多数服务）</option>
+              <option value="anthropic">Anthropic Messages（Claude）</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="setAiBaseUrl">接口地址 Base URL</label>
+            <input type="text" id="setAiBaseUrl" placeholder="https://api.openai.com/v1" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" inputmode="url">
+            <div class="hint">填写到 <code>/v1</code> 或 <code>/v1beta</code>，也支持完整接口地址。</div>
+          </div>
+          <div class="form-group">
+            <label for="setApiKey">API Key <span class="req" id="aiKeyReq">*必填</span></label>
+            <div class="key-row">
+              <input type="password" id="setApiKey" placeholder="只保存在本机" autocomplete="off" spellcheck="false">
+              <button class="key-toggle" id="btnToggleKey" type="button">显示</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="setTextModel">文本模型</label>
+            <input type="text" id="setTextModel" list="aiTextModels" placeholder="例如 gpt-4o-mini / deepseek-chat" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off">
+            <datalist id="aiTextModels"></datalist>
+            <div class="hint">可直接输入模型 ID。</div>
+          </div>
+          <div class="form-group">
+            <label for="setVisionModel">图片理解模型（可留空）</label>
+            <input type="text" id="setVisionModel" list="aiVisionModels" placeholder="留空则只用文字解析" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off">
+            <datalist id="aiVisionModels"></datalist>
+          </div>
+          <details class="ai-advanced">
+            <summary>额外请求头（可选）</summary>
+            <div class="form-group">
+              <textarea id="setAiHeaders" aria-label="额外请求头" rows="3" placeholder='{"X-Custom":"value"}' autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+              <div class="hint">用于 OpenRouter 统计、Azure 的 <code>api-key</code> 等。API Key 已自动处理；这里同名的头会覆盖默认值。</div>
+            </div>
+          </details>
+          <div class="privacy-note">
+            <b>说明</b>
+            <p>AI 助手需要支持工具调用的模型。图片解析需要视觉模型。请求会直接发给你选的提供方。</p>
+          </div>
+          <button class="btn-primary" id="btnSaveSettings">保存设置</button>
+          <button class="btn-ghost" id="btnTestApi">测试连接</button>
+          <div id="settingsStatus" class="status"></div>
         </div>
-        <button class="btn-primary" id="btnSaveSettings">保存设置</button>
-        <button class="btn-ghost" id="btnTestApi">测试 API 连通性</button>
-        <div id="settingsStatus" class="status"></div>
-      </div>
-      <div class="sub-pane" data-sub="course" hidden>
-        <div class="privacy-note">
-          <b>隐私说明</b>
-          <p>本功能不收集、不存储、不传输你的教务系统账号密码。登录在系统浏览器内核中由你亲手完成，应用只读取登录后的课表页面内容，解析结果仅保存在本机。登录状态仅保留在本机浏览器内核中、仅供每天自动同步复用，不会发往学校服务器以外的任何地方；可在「清除本地课表数据」时一并清除。</p>
-        </div>
-        <div id="courseStatus" class="status"></div>
+        <div class="sub-pane" data-sub="course" hidden>
+          <div class="privacy-note">
+            <b>教务登录</b>
+            <p>请在学校登录页自行登录。应用不收集、保存或传输教务账号密码，只读取登录后的课表。登录状态仅供本机每天同步，清除课表时一起清除。</p>
+          </div>
+          <button class="btn-primary" id="btnCourseSync" data-icon="sync">同步课表</button>
+          <p class="hint" id="courseLastSync"></p>
+          <div id="courseStatus" class="status" role="status"></div>
 
-        <div class="form-group">
-          <label>已同步课表</label>
-          <div id="courseListPreview" class="course-preview"></div>
-        </div>
+          <div class="form-group">
+            <label>已同步课表</label>
+            <div id="courseListPreview" class="course-preview"></div>
+          </div>
 
-        <div class="form-group">
-          <label>提醒设置</label>
+          <div class="form-group">
+            <label>提醒设置</label>
+            <div class="switch-row">
+              <div class="switch-label">
+                <b>在日程页显示课程</b>
+              </div>
+              <label class="switch"><input type="checkbox" id="setCourseInSchedule" aria-label="在日程页显示课程" checked><span class="slider"></span></label>
+            </div>
+            <div class="switch-row">
+              <div class="switch-label">
+                <b>并入常驻日程栏</b>
+              </div>
+              <label class="switch"><input type="checkbox" id="setCourseInBar" aria-label="并入常驻日程栏" checked><span class="slider"></span></label>
+            </div>
+          </div>
+
+          <div class="danger-zone">
+            <button class="btn-danger" id="btnCourseClear" type="button">清除本地课表数据</button>
+          </div>
+        </div>
+        <div class="sub-pane" data-sub="cloud" hidden>
+          <div class="privacy-note">
+            <b>手机单向同步到电脑</b>
+            <p>日程会按天写入科大云盘的 Markdown 文件。以手机为准，电脑上的手动修改会被覆盖。</p>
+          </div>
           <div class="switch-row">
             <div class="switch-label">
-              <b>在日程页显示课程</b>
+              <b>自动同步到云盘</b>
             </div>
-            <label class="switch"><input type="checkbox" id="setCourseInSchedule" checked><span class="slider"></span></label>
+            <label class="switch"><input type="checkbox" id="csEnabled" aria-label="自动同步到云盘"><span class="slider"></span></label>
           </div>
+
+          <div id="csStatus" class="status" role="status"></div>
+          <p id="csStats" class="hint"></p>
+          <button class="btn-primary" id="csBtnSyncNow" type="button" data-icon="sync">立即同步</button>
+          <div class="form-group cloud-account">
+            <label for="csToken">云盘 Token</label>
+            <input type="password" id="csToken" placeholder="粘贴云盘 Token" autocomplete="off">
+            <div class="account-actions">
+              <button class="btn-primary" id="csBtnSaveToken" type="button" >保存并连接</button>
+              <button class="btn-ghost" id="csBtnTest" type="button" >测试连接</button>
+            </div>
+          </div>
+
+          <button class="text-btn" id="csBtnUsbImport" type="button">用数据线从电脑导入 Token</button>
+          <details class="ai-advanced">
+            <summary>资料库与服务器</summary>
+            <input type="text" id="csRepoName" aria-label="资料库名称" value="日程同步" placeholder="资料库名称（默认：日程同步）" style="margin-bottom:8px">
+            <input type="text" id="csBase" aria-label="服务器地址" value="https://pan.ustc.edu.cn/seafile" placeholder="服务器 API 地址">
+            <p class="hint">资料库不存在时，保存并连接会自动创建。</p>
+          </details>
+          <details class="ai-advanced">
+            <summary>电脑查看与同步范围</summary>
+            <p>在电脑的科大云盘客户端中，将对应资料库同步到本地文件夹。手机保存后约 2 秒发起同步，回到前台也会检查变更。</p>
+            <p>每个日期一份 .md，按未开始、未完成和已完成分组。没有时间的事项放在「未安排时间.md」。同步会清理已无对应日程的文件和旧的已完成、未完成汇总文件。</p>
+            <p>同步内容包括标题、时间、备注和提醒信息。原始附件、AI 密钥和云盘 Token 不会写入文件。</p>
+          </details>
+        </div>
+        <div class="sub-pane" data-sub="notify" hidden>
+          <p class="hint">常驻栏在通知中心显示今天的安排。关闭常驻栏不会取消单条日程提醒。</p>
           <div class="switch-row">
             <div class="switch-label">
-              <b>并入常驻日程栏</b>
+              <b>常驻今日日程栏</b>
             </div>
-            <label class="switch"><input type="checkbox" id="setCourseInBar" checked><span class="slider"></span></label>
+            <label class="switch"><input type="checkbox" id="setTodayBar" aria-label="常驻今日日程栏" checked><span class="slider"></span></label>
           </div>
         </div>
+        <div class="sub-pane" data-sub="guide" hidden>
+          <div class="guide-status" id="guideStatus">正在检查权限…</div>
 
-        <div class="danger-zone">
-          <button class="btn-danger" id="btnCourseClear" type="button">清除本地课表数据</button>
-        </div>
-      </div>
-      <div class="sub-pane" data-sub="cloud" hidden>
-        <div class="privacy-note">
-          <b>同步说明</b>
-          <p>开启后，你在手机上的日程新增、修改、完成、删除会自动生成 Markdown（.md）文件，写入科大云盘的「日程同步」资料库；电脑上打开官方「科大云盘」客户端把这个库同步到本地文件夹（例如 D:\日程同步），即可几秒内看到更新。</p>
-          <p>文件按「每天一个 .md」组织（内容为该天全部日程，含标题、起止时间、备注详情、教学周、提醒状态等），每天文件内固定分「未开始 / 未完成 / 已完成」三块（对应顶栏三个栏目）；无时间的统一进「未安排时间.md」（同样三块），不再单独生成已完成/未完成汇总文件（云端旧的这两个文件会自动清掉）。<b>手机为准、电脑只看</b>：电脑上的 .md 由手机数据自动刷新，手改会被覆盖。</p>
-          <p>安全边界：只上传日程本身的文字信息，不上传 AI 的 API Key、云盘密码或原始图片/附件；云盘 Token 只保存在手机本机，不写进任何 .md 文件。</p>
-        </div>
-        <div class="switch-row">
-          <div class="switch-label">
-            <b>自动同步到云盘</b>
+          <div class="guide-sec">
+            <h4>为什么要做这些设置</h4>
+            <p>本应用的日程与课程提醒、常驻日程栏、每天早上自动同步课表，都依赖系统允许它在后台运行。手机厂商的省电策略默认会比较严格，按下面几步放行后，提醒才能准点到。</p>
           </div>
-          <label class="switch"><input type="checkbox" id="csEnabled"><span class="slider"></span></label>
-        </div>
 
-        <div class="form-group">
-          <label>云盘 Token（只需粘贴一次）</label>
-          <input type="password" id="csToken" placeholder="粘贴云盘 Token" autocomplete="off">
-          <div style="display:flex;gap:10px;margin-top:10px">
-            <button class="btn-primary" id="csBtnSaveToken" type="button" style="flex:1;margin-top:0">保存并连接</button>
-            <button class="btn-ghost" id="csBtnTest" type="button" style="flex:1">测试连接</button>
+          <div class="guide-sec">
+            <h4>第一步 · 按手机品牌放行后台</h4>
+            <div id="guideBrandBox"></div>
+          </div>
+
+          <div class="guide-sec">
+            <h4>第二步 · 课程表同步怎么用</h4>
+            <ol class="guide-list">
+              <li>打开「课程表」页，点<b>同步课表</b>。已有课表时，点右上角的<b>同步</b>。</li>
+              <li>在弹出的窗口里<b>亲手完成学校统一身份认证登录</b>（账号密码不经过本应用）；</li>
+              <li>登录后会自动读取课表并保存到本机，稍等片刻即回到课表页。</li>
+            </ol>
+            <p>之后每天 06:30 会自动同步一次并续排提醒，无需再手动操作；登录过期时会通知你重新同步一次。</p>
+          </div>
+
+          <div class="guide-sec">
+            <h4>提醒什么时候来</h4>
+            <ul class="guide-list">
+              <li>日程与课程：<b>开始时准点提醒</b>，并在<b>开始前 1 小时</b>预提醒一次；</li>
+              <li>日程列表自动加入今天和接下来 3 天的课程。课程提醒会滚动安排未来 14 天。</li>
+              <li>待办事项没有时间就不会提醒，可在详情里补上提醒时间。</li>
+            </ul>
+          </div>
+
+          <div class="guide-sec">
+            <h4>怎么快速加日程</h4>
+            <ul class="guide-list">
+              <li>「解析」页：粘贴聊天记录、上传图片或文件，AI 自动拆成日程事项；</li>
+              <li>可以告诉 AI 助手「明天下午 3 点提醒我交作业」，也可以问它「下周三有什么课」。</li>
+              <li>日程页点加号新建，点日期图标可查看指定日期或未安排时间的事项。左右滑动可完成或恢复，误操作可点「撤销」。</li>
+              <li>同一条活动重复发两次也没关系，会自动合并成一条，详情取两次的结合。</li>
+            </ul>
+          </div>
+
+          <div class="guide-sec">
+            <h4>课程表怎么用</h4>
+            <ul class="guide-list">
+              <li>左右翻看不同周次，课表会按教务的周次数据变化；</li>
+              <li>调课与放假日会直接标在日期旁（如「9/20 · 补周五课」「9/25 · 休」），日程与提醒同样遵循；</li>
+              <li>点课程块看时间、地点、教师；</li>
+              <li>日程页点圆圈可完成这节课。在日程详情中删除只会移除当天这节课，不会修改课表。</li>
+            </ul>
           </div>
         </div>
-
-        <div id="csStatus" class="status"></div>
-        <div id="csStats" class="hint" style="font-size:13px;margin:6px 0 12px"></div>
-
-        <div class="form-group">
-          <button class="btn-primary" id="csBtnSyncNow" type="button">立即同步到云盘</button>
-          <button class="btn-ghost" id="csBtnUsbImport" type="button" style="width:100%;margin-top:10px">从电脑数据线导入 Token</button>
-        </div>
-
-        <div class="form-group">
-          <label>高级：资料库名称与服务器地址</label>
-          <input type="text" id="csRepoName" value="日程同步" placeholder="资料库名称（默认：日程同步）" style="margin-bottom:8px">
-          <input type="text" id="csBase" value="https://pan.ustc.edu.cn/seafile" placeholder="服务器 API 地址">
-          <div class="hint" style="font-size:12px;margin-top:6px">资料库不存在时点「保存并连接」会自动创建。本地修改约 2 秒后自动上传；前台每 15 秒检查一次未走保存入口的变动；回到 App 前台立即同步。</div>
-        </div>
-      </div>
-      <div class="sub-pane" data-sub="notify" hidden>
-        <div class="switch-row">
-          <div class="switch-label">
-            <b>常驻今日日程栏</b>
+        <div class="sub-pane" data-sub="data" hidden>
+          <div class="dm-block">
+            <button class="dm-btn" id="btnExportDiag" type="button">导出课表诊断文件</button>
+            <p class="src-note">把课表原始数据与解析结果写到手机存储的
+              <code>Android/data/com.aitodo.app/files/</code>，用于排查「课表/日程对不上」。
+              只含课程信息，<b>不含账号、密码、Cookie</b>。</p>
           </div>
-          <label class="switch"><input type="checkbox" id="setTodayBar" checked><span class="slider"></span></label>
+          <div class="danger-zone">
+            <p class="hint">清空会移除日程、课表、对话和本机设置，保留云盘连接信息。若已开启同步，对应的云盘日程文件也会被移除。</p>
+            <button class="btn-danger" id="btnClearData">清空应用数据</button>
+          </div>
         </div>
       </div>
-      <div class="sub-pane" data-sub="guide" hidden>
-        <div class="guide-status" id="guideStatus">正在检查权限…</div>
-
-        <div class="guide-sec">
-          <h4>为什么要做这些设置</h4>
-          <p>本应用的日程与课程提醒、常驻日程栏、每天早上自动同步课表，都依赖系统允许它在后台运行。手机厂商的省电策略默认会比较严格，按下面几步放行后，提醒才能准点到。</p>
-        </div>
-
-        <div class="guide-sec">
-          <h4>第一步 · 按手机品牌放行后台</h4>
-          <div id="guideBrandBox"></div>
-        </div>
-
-        <div class="guide-sec">
-          <h4>第二步 · 课程表同步怎么用</h4>
-          <ol class="guide-list">
-            <li>打开「课程表」页，点右上角 <b>同步</b>；</li>
-            <li>在弹出的窗口里<b>亲手完成学校统一身份认证登录</b>（账号密码不经过本应用）；</li>
-            <li>登录后会自动读取课表并保存到本机，稍等片刻即回到课表页。</li>
-          </ol>
-          <p>之后每天 06:30 会自动同步一次并续排提醒，无需再手动操作；登录过期时会通知你重新同步一次。</p>
-        </div>
-
-        <div class="guide-sec">
-          <h4>提醒什么时候来</h4>
-          <ul class="guide-list">
-            <li>日程与课程：<b>开始时准点提醒</b>，并在<b>开始前 1 小时</b>预提醒一次；</li>
-            <li>排程范围为「当天 + 往后 3 天」，每天自动滚动续排；</li>
-            <li>待办事项没有时间就不会提醒，可在详情里补上提醒时间。</li>
-          </ul>
-        </div>
-
-        <div class="guide-sec">
-          <h4>怎么快速加日程</h4>
-          <ul class="guide-list">
-            <li>「解析」页：粘贴聊天记录、上传图片或文件，AI 自动拆成日程事项；</li>
-            <li>「AI 助手」页：直接用一句话增删改查，例如「明天下午 3 点提醒我交作业」；它也能直接读取课表与校历（可问「这周的课表」「下周三有什么课」「今天上什么课」）；</li>
-            <li>日程页顶部下拉即可刷新（重新读取课表变化并重排日程）；</li>
-            <li>同一条活动重复发两次也没关系，会自动合并成一条，详情取两次的结合。</li>
-          </ul>
-        </div>
-
-        <div class="guide-sec">
-          <h4>课程表怎么用</h4>
-          <ul class="guide-list">
-            <li>左右翻看不同周次，课表会按教务的周次数据变化；</li>
-            <li>调课与放假日会直接标在日期旁（如「9/20 · 补周五课」「9/25 · 休」），日程与提醒同样遵循；</li>
-            <li>点课程块看时间、地点、教师；</li>
-            <li>卡片左上角圆圈 = 这节课已完成（不再提醒），右上角叉 = 移除当天这一节（不影响课表数据）。</li>
-          </ul>
-        </div>
-      </div>
-      <div class="sub-pane" data-sub="data" hidden>
-        <div class="dm-block">
-          <button class="dm-btn" id="btnExportDiag" type="button">导出课表诊断文件</button>
-          <p class="src-note">把课表原始数据与解析结果写到手机存储的
-            <code>Android/data/com.aitodo.app/files/</code>，用于排查「课表/日程对不上」。
-            只含课程信息，<b>不含账号、密码、Cookie</b>。</p>
-        </div>
-        <div class="danger-zone">
-          <button class="btn-danger" id="btnClearData">清空所有数据</button>
-        </div>
-      </div>
-    </div>
+    </section>
   </div>
 
-  <!-- 课程详情面板（只读） -->
   <div id="courseMask" class="mask" hidden>
-    <div class="sheet">
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="cdTitle">
       <div class="sheet-header">
         <h3 id="cdTitle">课程详情</h3>
-        <button class="del" id="courseClose">✕</button>
+        <button id="courseClose" class="round" aria-label="关闭" data-icon="x"></button>
       </div>
-      <div id="cdBody" class="cd-body"></div>
-    </div>
+      <div id="cdBody" class="sheet-content"></div>
+    </section>
   </div>
 
-  <!-- 原始来源查看（v1.8.7：日程详情 → 查看原文件） -->
   <div id="srcMask" class="mask" hidden>
-    <div class="sheet">
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="srcTitle">
       <div class="sheet-header">
-        <h3>原始来源</h3>
-        <button class="del" id="srcClose">✕</button>
+        <h3 id="srcTitle">原始来源</h3>
+        <button class="round" id="srcClose" aria-label="关闭" data-icon="x"></button>
       </div>
-      <div id="srcBody" class="src-body"></div>
-    </div>
+      <div id="srcBody" class="sheet-content"></div>
+    </section>
   </div>
 
-  <div id="toast" class="toast" hidden></div>
-
+  <div id="toast" class="toast" role="status" hidden></div>
   <script src="lib/plugins.js" defer></script>
+  <script src="js/icons.js" defer></script>
   <script src="js/ai-providers.js" defer></script>
   <script src="js/todo-utils.js" defer></script>
   <script src="js/app.js" defer></script>
+  <script src="js/schedule.js" defer></script>
   <script src="js/course.js" defer></script>
   <script src="js/cloud-sync.js" defer></script>
-  <script src="js/liquid-glass.js" defer></script>
-  <!-- 背景裁剪（v1.9.22） -->
-  <div id="cropMask" class="mask crop-mask" hidden>
-    <div class="crop-sheet">
-      <div class="crop-head">
-        <button class="crop-btn" id="cropCancel" type="button">取消</button>
-        <b>调整背景</b>
-        <button class="crop-btn crop-done" id="cropDone" type="button">完成</button>
-      </div>
-      <div class="crop-stage" id="cropStage">
-        <img id="cropImg" alt="" hidden>
-        <video id="cropVideo" muted loop playsinline hidden></video>
-        <div class="crop-grid" aria-hidden="true"></div>
-        <div class="crop-hint">单指拖动 · 双指缩放 100%</div>
-      </div>
-      <div class="crop-tools">
-        <button class="crop-tool" id="cropRotate" type="button">旋转 90°</button>
-        <button class="crop-tool" id="cropReset" type="button">重置</button>
-      </div>
-    </div>
-  </div>
-
 </body>
 </html>

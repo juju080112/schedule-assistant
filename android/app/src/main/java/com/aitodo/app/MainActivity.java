@@ -4,17 +4,51 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.webkit.WebView;
+import androidx.core.splashscreen.SplashScreen;
+import androidx.core.splashscreen.SplashScreenViewProvider;
 
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.WebViewListener;
 
 public class MainActivity extends BridgeActivity {
+  private boolean firstFrameReady;
+  private SplashScreenViewProvider launchScreen;
+
+  private void showContent() {
+    firstFrameReady = true;
+    if (launchScreen == null) return;
+    SplashScreenViewProvider screen = launchScreen;
+    launchScreen = null;
+    screen.getView().animate().alpha(0f).setDuration(130).withEndAction(screen::remove).start();
+  }
+
   @Override
   public void onCreate(Bundle savedInstanceState) {
+    // 冷启动时等本地页面完成首次排版，避免先闪出白屏和三个错误的 0。
+    SplashScreen splash = SplashScreen.installSplashScreen(this);
+    bridgeBuilder.addWebViewListener(new WebViewListener() {
+      @Override public void onPageLoaded(WebView view) {
+        if (firstFrameReady || "about:blank".equals(view.getUrl())) return;
+        view.postVisualStateCallback(0, new WebView.VisualStateCallback() {
+          @Override public void onComplete(long requestId) {
+            view.postOnAnimation(MainActivity.this::showContent);
+          }
+        });
+      }
+    });
     registerPlugin(BarPlugin.class);
     registerPlugin(CoursePlugin.class);
     registerPlugin(SystemPlugin.class);
     registerPlugin(CloudHttpPlugin.class);
     super.onCreate(savedInstanceState);
+    // 保留启动图覆盖层，WebView 可以同时绘制。加载异常时也不会一直挡住页面。
+    splash.setOnExitAnimationListener(screen -> {
+      launchScreen = screen;
+      if (firstFrameReady) showContent();
+      else screen.getView().postDelayed(this::showContent, 4000);
+    });
+    AppWindow.fit(this);
     /* v1.9.53：关闭 WebView 原生边缘回弹（拉伸），固定顶栏/底栏不再被系统带着动；
        页面顶部的弹性由 JS 自制回弹提供。 */
     try {

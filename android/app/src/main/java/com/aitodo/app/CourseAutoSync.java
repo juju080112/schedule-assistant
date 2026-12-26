@@ -363,7 +363,7 @@ public final class CourseAutoSync {
                     .setContentTitle(title)
                     .setContentText(body)
                     .setStyle(new androidx.core.app.NotificationCompat.BigTextStyle().bigText(body))
-                    .setSmallIcon(ctx.getApplicationInfo().icon)
+                    .setSmallIcon(R.drawable.ic_stat_icon)
                     .setAutoCancel(true)
                     .build();
             nm.notify(42901, n);

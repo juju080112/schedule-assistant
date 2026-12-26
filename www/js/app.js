@@ -54,462 +54,6 @@ const store = {
   set(key, val) { localStorage.setItem(key, JSON.stringify(val)); }
 };
 
-/* ============ v1.9.14 外观：自定义背景 ============ */
-const BG_KEY = 'backgroundSettings';
-let bgConfig = { strength: 60, image: '', video: '' };
-
-function getBgConfig() {
-  const saved = store.get(BG_KEY, {}) || {};
-  return {
-    strength: Math.max(20, Math.min(100, Number(saved.strength) || 60)),
-    image: typeof saved.image === 'string' ? saved.image : '',
-    video: typeof saved.video === 'string' ? saved.video : '',
-    videoCrop: (saved.videoCrop && typeof saved.videoCrop === 'object') ? saved.videoCrop : null
-  };
-}
-function saveBgConfig() {
-  try { store.set(BG_KEY, bgConfig); return true; }
-  catch (e) { toast('背景设置保存失败'); return false; }
-}
-async function applyBackground() {
-  /* v1.9.62：壁纸系统停用，固定简约浅灰白纯色背景（旧壁纸配置不读取、不播放视频） */
-  const b = document.body;
-  b.dataset.bg = '';
-  b.style.removeProperty('--bg-image');
-  b.style.removeProperty('--bg-scrim-alpha');
-  const wrap = $('bgVideoWrap');
-  const v = $('bgVideo');
-  if (wrap) wrap.hidden = true;
-  if (v) { try { v.pause(); v.removeAttribute('src'); } catch (e) {} }
-}
-function renderBackgroundUI() {
-  const hasImg = !!bgConfig.image;
-  const hasVid = !!bgConfig.video;
-  const sv = $('bgStrengthVal');
-  if (sv) sv.textContent = bgConfig.strength + '%';
-  const strength = $('bgStrength');
-  if (strength) strength.value = bgConfig.strength;
-  const group = $('bgStrengthGroup');
-  if (group) group.hidden = !(hasImg || hasVid);
-  const remImg = $('bgRemoveImage');
-  if (remImg) remImg.hidden = !hasImg;
-  const remVid = $('bgRemoveVideo');
-  if (remVid) remVid.hidden = !hasVid;
-  const hint = $('bgHint');
-  if (hint) {
-    hint.textContent = hasImg
-      ? '当前使用自定义图片背景，可重新选择或移除；图片只存本机。'
-      : (hasVid ? '当前使用动态视频背景，图片已停用。' : '选一张本地图片作为背景，自动压缩后只存本机；不选则用默认背景。');
-  }
-  const vh = $('bgVideoHint');
-  if (vh) {
-    vh.textContent = hasVid
-      ? '当前使用动态视频背景，可重新选择或移除；视频只存本机。'
-      : (hasImg ? '图片背景下视频不生效；选择视频会替换图片。' : '选择 mp4 / webm，循环静音播放，切到后台自动暂停；视频只存本机。');
-  }
-}
-async function compressBgImage(file) {
-  const dataUrl = await new Promise((res, rej) => {
-    const r = new FileReader();
-    r.onload = () => res(r.result); r.onerror = rej;
-    r.readAsDataURL(file);
-  });
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      const MAX = 1600;
-      let { width: w, height: h } = img;
-      if (Math.max(w, h) > MAX) {
-        const k = MAX / Math.max(w, h);
-        w = Math.round(w * k); h = Math.round(h * k);
-      }
-      try {
-        const c = document.createElement('canvas');
-        c.width = w; c.height = h;
-        c.getContext('2d').drawImage(img, 0, 0, w, h);
-        resolve(c.toDataURL('image/jpeg', 0.8));
-      } catch (e) { resolve(dataUrl); }
-    };
-    img.onerror = () => resolve(dataUrl);
-    img.src = dataUrl;
-  });
-}
-/* ---- 动态背景视频：Blob 存 IndexedDB（v1.9.22） ---- */
-function bgDb() {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open('aitodo-bg', 1);
-    req.onupgradeneeded = () => {
-      if (!req.result.objectStoreNames.contains('files')) req.result.createObjectStore('files');
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-function bgVideoSave(blob, name) {
-  return bgDb().then((db) => new Promise((resolve, reject) => {
-    const tx = db.transaction('files', 'readwrite');
-    tx.objectStore('files').put({ blob, name }, 'bgVideo');
-    tx.oncomplete = () => { db.close(); resolve(); };
-    tx.onerror = () => { db.close(); reject(tx.error); };
-  }));
-}
-function bgVideoLoad() {
-  return bgDb().then((db) => new Promise((resolve, reject) => {
-    const tx = db.transaction('files', 'readonly');
-    const req = tx.objectStore('files').get('bgVideo');
-    req.onsuccess = () => { db.close(); resolve(req.result || null); };
-    req.onerror = () => { db.close(); reject(req.error); };
-  }));
-}
-function bgVideoClear() {
-  return bgDb().then((db) => new Promise((resolve) => {
-    const tx = db.transaction('files', 'readwrite');
-    tx.objectStore('files').delete('bgVideo');
-    tx.oncomplete = () => { db.close(); resolve(); };
-    tx.onerror = () => { db.close(); resolve(); };
-  })).catch(() => {});
-}
-let bgVideoObjUrl = '';
-let bgVideoLoadedFor = '';
-async function ensureBgVideo() {
-  if (!bgConfig.video) return '';
-  if (bgVideoObjUrl && bgVideoLoadedFor === bgConfig.video) return bgVideoObjUrl;
-  const rec = await bgVideoLoad();
-  if (!rec || !rec.blob) return '';
-  if (bgVideoObjUrl) URL.revokeObjectURL(bgVideoObjUrl);
-  bgVideoObjUrl = URL.createObjectURL(rec.blob);
-  bgVideoLoadedFor = bgConfig.video;
-  const v = $('bgVideo');
-  if (v) {
-    v.onloadedmetadata = () => applyVideoCrop();
-    v.src = bgVideoObjUrl;
-    v.load();
-  }
-  return bgVideoObjUrl;
-}
-
-/* ---- 背景裁剪：拖动 / 缩放 / 旋转（v1.9.22） ---- */
-let cropState = null;
-
-function cropCoverScale(bw, bh, sw, sh, rotate) {
-  const r = ((rotate % 360) + 360) % 360;
-  if (r === 90 || r === 270) return Math.max(sw / bh, sh / bw);
-  return Math.max(sw / bw, sh / bh);
-}
-
-function cropLayout() {
-  const st = $('cropStage');
-  const maxW = window.innerWidth - 28;
-  const maxH = window.innerHeight * 0.6;
-  const ar = window.innerWidth / window.innerHeight;
-  let w = maxW, h = w / ar;
-  if (h > maxH) { h = maxH; w = h * ar; }
-  st.style.width = Math.round(w) + 'px';
-  st.style.height = Math.round(h) + 'px';
-  cropState.stageW = w;
-  cropState.stageH = h;
-}
-
-function cropFitMedia() {
-  const mediaAR = cropState.vw / cropState.vh;
-  const stageAR = cropState.stageW / cropState.stageH;
-  if (mediaAR > stageAR) {
-    cropState.baseW = cropState.stageW;
-    cropState.baseH = cropState.stageW / mediaAR;
-  } else {
-    cropState.baseH = cropState.stageH;
-    cropState.baseW = cropState.stageH * mediaAR;
-  }
-}
-
-function cropApply() {
-  if (!cropState) return;
-  const el = cropState.kind === 'image' ? $('cropImg') : $('cropVideo');
-  const scale = cropState.minScale * cropState.relScale;
-  el.style.width = cropState.baseW + 'px';
-  el.style.height = cropState.baseH + 'px';
-  el.style.transform = 'translate(-50%, -50%) translate(' + cropState.tx + 'px, ' + cropState.ty + 'px) scale(' + scale + ') rotate(' + cropState.rotate + 'deg)';
-  const hint = document.querySelector('.crop-hint');
-  if (hint) hint.textContent = '单指拖动 · 双指缩放 ' + Math.round(cropState.relScale * 100) + '%';
-}
-
-function cropReset() {
-  if (!cropState) return;
-  cropState.tx = 0;
-  cropState.ty = 0;
-  cropState.rotate = 0;
-  cropState.relScale = 1;
-  cropFitMedia();
-  cropState.minScale = cropCoverScale(cropState.baseW, cropState.baseH, cropState.stageW, cropState.stageH, 0);
-  cropApply();
-}
-
-function openCropImage(file) {
-  const url = URL.createObjectURL(file);
-  const img = new Image();
-  img.onload = () => {
-    cropState = {
-      kind: 'image', el: img, url: url, blob: file,
-      vw: img.naturalWidth, vh: img.naturalHeight,
-      stageW: 0, stageH: 0, baseW: 0, baseH: 0,
-      tx: 0, ty: 0, rotate: 0, minScale: 1, relScale: 1
-    };
-    const ci = $('cropImg');
-    ci.src = url;
-    ci.hidden = false;
-    const cv = $('cropVideo');
-    cv.pause();
-    cv.removeAttribute('src');
-    cv.hidden = true;
-    $('cropMask').hidden = false;
-    cropLayout();
-    cropReset();
-  };
-  img.onerror = () => { URL.revokeObjectURL(url); toast('图片读取失败'); };
-  img.src = url;
-}
-
-function openCropVideo(file) {
-  const url = URL.createObjectURL(file);
-  const v = $('cropVideo');
-  v.pause();
-  v.removeAttribute('src');
-  v.src = url;
-  v.hidden = false;
-  $('cropImg').hidden = true;
-  $('cropMask').hidden = false;
-  const onMeta = () => {
-    v.onloadedmetadata = null;
-    cropState = {
-      kind: 'video', el: v, url: url, blob: file,
-      vw: v.videoWidth, vh: v.videoHeight,
-      stageW: 0, stageH: 0, baseW: 0, baseH: 0,
-      tx: 0, ty: 0, rotate: 0, minScale: 1, relScale: 1
-    };
-    cropLayout();
-    cropReset();
-    v.play().catch(() => {});
-  };
-  v.onloadedmetadata = onMeta;
-  v.onerror = () => { URL.revokeObjectURL(url); $('cropMask').hidden = true; toast('视频读取失败'); };
-}
-
-function closeCrop() {
-  const url = cropState && cropState.url;
-  cropState = null;
-  $('cropMask').hidden = true;
-  const ci = $('cropImg');
-  ci.hidden = true;
-  ci.removeAttribute('src');
-  const cv = $('cropVideo');
-  cv.pause();
-  cv.removeAttribute('src');
-  cv.hidden = true;
-  if (url) URL.revokeObjectURL(url);
-}
-
-async function cropDone() {
-  if (!cropState) return;
-  const st = cropState;
-  if (st.kind === 'image') {
-    const k = Math.min(2, 1600 / Math.max(st.stageW, st.stageH));
-    const c = document.createElement('canvas');
-    c.width = Math.round(st.stageW * k);
-    c.height = Math.round(st.stageH * k);
-    const ctx = c.getContext('2d');
-    ctx.scale(k, k);
-    ctx.translate(st.stageW / 2 + st.tx, st.stageH / 2 + st.ty);
-    ctx.rotate(st.rotate * Math.PI / 180);
-    const sc = st.minScale * st.relScale;
-    ctx.scale(sc, sc);
-    ctx.drawImage(st.el, -st.baseW / 2, -st.baseH / 2, st.baseW, st.baseH);
-    const dataUrl = c.toDataURL('image/jpeg', .85);
-    if (!dataUrl) { toast('图片处理失败'); return; }
-    if (dataUrl.length > 2000000) { toast('裁剪后仍太大，换一张小一点的'); return; }
-    bgConfig = getBgConfig();
-    bgConfig.image = dataUrl;
-    bgConfig.video = '';
-    bgConfig.videoCrop = null;
-    await bgVideoClear();
-    if (!saveBgConfig()) return;
-    closeCrop();
-    applyBackground();
-    renderBackgroundUI();
-    toast('背景图片已更新');
-    return;
-  }
-  try {
-    await bgVideoSave(st.blob, st.blob.name || 'video');
-    bgConfig = getBgConfig();
-    bgConfig.video = st.blob.name || 'video';
-    bgConfig.image = '';
-    bgConfig.videoCrop = {
-      txPct: st.tx / st.stageW,
-      tyPct: st.ty / st.stageH,
-      scale: st.minScale * st.relScale,
-      rotate: st.rotate
-    };
-    if (!saveBgConfig()) throw new Error('保存失败');
-    bgVideoLoadedFor = '';
-    closeCrop();
-    await applyBackground();
-    renderBackgroundUI();
-    toast('动态背景已更新');
-  } catch (err) {
-    toast('视频保存失败：' + (err.message || err));
-  }
-}
-
-(function bindCrop() {
-  const st = $('cropStage');
-  const pointers = new Map();
-  let mode = 'none';
-  let sx = 0, sy = 0, ox = 0, oy = 0;
-  let pinchDist = 1, pinchRel = 1, pinchTx = 0, pinchTy = 0, pinchMid = null;
-
-  function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y) || 1; }
-
-  st.addEventListener('pointerdown', (e) => {
-    if (!cropState) return;
-    try { st.setPointerCapture(e.pointerId); } catch (x) {}
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.size === 1) {
-      mode = 'drag';
-      sx = e.clientX; sy = e.clientY;
-      ox = cropState.tx; oy = cropState.ty;
-    } else if (pointers.size === 2) {
-      mode = 'pinch';
-      const pts = Array.from(pointers.values());
-      pinchDist = dist(pts[0], pts[1]);
-      pinchRel = cropState.relScale;
-      pinchTx = cropState.tx;
-      pinchTy = cropState.ty;
-      const r = st.getBoundingClientRect();
-      pinchMid = {
-        x: (pts[0].x + pts[1].x) / 2 - r.left - cropState.stageW / 2,
-        y: (pts[0].y + pts[1].y) / 2 - r.top - cropState.stageH / 2
-      };
-    }
-  });
-
-  st.addEventListener('pointermove', (e) => {
-    if (!cropState || !pointers.has(e.pointerId)) return;
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (mode === 'drag' && pointers.size === 1) {
-      cropState.tx = ox + (e.clientX - sx);
-      cropState.ty = oy + (e.clientY - sy);
-      cropApply();
-      return;
-    }
-    if (mode === 'pinch' && pointers.size === 2) {
-      const pts = Array.from(pointers.values());
-      const rel = Math.min(4, Math.max(1, pinchRel * (dist(pts[0], pts[1]) / pinchDist)));
-      const ratio = rel / pinchRel;
-      cropState.relScale = rel;
-      cropState.tx = pinchMid.x - (pinchMid.x - pinchTx) * ratio;
-      cropState.ty = pinchMid.y - (pinchMid.y - pinchTy) * ratio;
-      cropApply();
-    }
-  });
-
-  function end(e) {
-    pointers.delete(e.pointerId);
-    if (!cropState || pointers.size === 0) { mode = 'none'; return; }
-    if (pointers.size === 1) {
-      const p = Array.from(pointers.values())[0];
-      mode = 'drag';
-      sx = p.x; sy = p.y;
-      ox = cropState.tx; oy = cropState.ty;
-    } else {
-      mode = 'pinch';
-    }
-  }
-  st.addEventListener('pointerup', end);
-  st.addEventListener('pointercancel', end);
-})();
-$('cropRotate').onclick = () => {
-  if (!cropState) return;
-  cropState.rotate = (cropState.rotate + 90) % 360;
-  cropState.tx = 0; cropState.ty = 0;
-  cropState.minScale = cropCoverScale(cropState.baseW, cropState.baseH, cropState.stageW, cropState.stageH, cropState.rotate);
-  cropApply();
-};
-$('cropReset').onclick = () => { cropReset(); };
-
-$('cropCancel').onclick = () => closeCrop();
-$('cropDone').onclick = () => cropDone();
-$('cropMask').addEventListener('click', (e) => { if (e.target === $('cropMask')) closeCrop(); });
-
-$('bgPickImage').onclick = () => $('bgImageFile').click();
-$('bgImageFile').onchange = (e) => {
-  const file = e.target.files && e.target.files[0];
-  e.target.value = '';
-  if (!file) return;
-  openCropImage(file);
-};
-$('bgRemoveImage').onclick = () => {
-  bgConfig = getBgConfig();
-  bgConfig.image = '';
-  if (saveBgConfig()) {
-    applyBackground();
-    renderBackgroundUI();
-    toast('已移除背景图片');
-  }
-};
-
-$('bgPickVideo').onclick = () => $('bgVideoFile').click();
-$('bgVideoFile').onchange = (e) => {
-  const file = e.target.files && e.target.files[0];
-  e.target.value = '';
-  if (!file) return;
-  if (!/^video\//.test(file.type || '')) { toast('请选择视频文件'); return; }
-  if (file.size > 200 * 1024 * 1024) { toast('视频太大（上限 200MB）'); return; }
-  openCropVideo(file);
-};
-$('bgRemoveVideo').onclick = async () => {
-  bgConfig = getBgConfig();
-  bgConfig.video = '';
-  await bgVideoClear();
-  saveBgConfig();
-  applyBackground();
-  renderBackgroundUI();
-  toast('已移除动态背景');
-};
-document.addEventListener('visibilitychange', () => {
-  const v = $('bgVideo');
-  if (!v) return;
-  if (document.hidden) { v.pause(); return; }
-  if (document.body.dataset.bg === 'video') v.play().catch(() => {});
-});
-
-$('bgStrength').addEventListener('input', () => {
-  bgConfig.strength = +$('bgStrength').value;
-  const sv = $('bgStrengthVal');
-  if (sv) sv.textContent = bgConfig.strength + '%';
-  applyBackground();
-});
-$('bgStrength').addEventListener('change', () => { saveBgConfig(); });
-function applyVideoCrop() {
-  const v = $('bgVideo');
-  if (!v || !v.videoWidth) return;
-  const crop = bgConfig.videoCrop;
-  const sw = window.innerWidth, sh = window.innerHeight;
-  const vw = v.videoWidth, vh = v.videoHeight;
-  const ar = vw / vh, sar = sw / sh;
-  let bw, bh;
-  if (ar > sar) { bw = sw; bh = sw / ar; } else { bh = sh; bw = sh * ar; }
-  const rotate = crop ? crop.rotate : 0;
-  const scale = crop ? crop.scale : cropCoverScale(bw, bh, sw, sh, rotate);
-  const tx = crop ? crop.txPct * sw : 0;
-  const ty = crop ? crop.tyPct * sh : 0;
-  v.style.width = bw + 'px';
-  v.style.height = bh + 'px';
-  v.style.transform = 'translate(-50%, -50%) translate(' + tx + 'px, ' + ty + 'px) scale(' + scale + ') rotate(' + rotate + 'deg)';
-}
-window.addEventListener('resize', () => {
-  if (document.body.dataset.bg === 'video') applyVideoCrop();
-});
-
 function getSettings() {
   return Object.assign({ todayBarEnabled: true }, store.get('settings', {}));
 }
@@ -540,25 +84,6 @@ function setDone(t, done) {
 function todoBucketOf(t) {
   return t.done ? 'done' : (t.unfinishedMarked ? 'unfinished' : 'unstarted');
 }
-async function applyTodoBucket(t, bucket) {
-  const list = getTodos();
-  const target = list.find((x) => x.id === t.id) || t;
-  const nextDone = (bucket === 'done');
-  const nextMark = (bucket === 'unfinished');
-  if (todoBucketOf(target) === bucket) return target;
-  await cancelNotification(target);
-  target.notifyId = null;
-  target.doneAt = nextDone ? (target.doneAt || Date.now()) : null;
-  target.done = nextDone;
-  target.unfinishedMarked = nextMark;
-  if (!nextDone && target.remind && target.due && target.due > Date.now() && !target.courseKey) {
-    target.notifyId = await scheduleNotification(target);
-  }
-  if (target.courseKey) { try { window.CourseSync.scheduleCourseNotifications(); } catch (e) {} }
-  saveTodos(list);
-  renderSchedule();
-  return target;
-}
 /* 清理：已完成超过 24 小时的日程，其原始来源（文字/图片/文件）自动删除，避免越占越多。
    未完成则一直保留；误点完成后 24 小时内取消完成，来源仍在。 */
 function purgeOldSources() {
@@ -575,18 +100,15 @@ function purgeOldSources() {
 }
 function saveTodos(list) {
   try { store.set('todos', list); }
-  catch (e) { toast('本地存储空间不足，原始来源可能未完整保存'); }
+  catch (e) {
+    toast('本机存储空间不足，未能保存日程');
+    return false;
+  }
   refreshTodayBar();
-  try { if (window.CloudSync) window.CloudSync.onTodosSaved(); } catch (e) {}
+  try { window.CloudSync?.onTodosSaved(); } catch (e) {}
+  return true;
 }
 
-/* ============ 工具 ============ */
-function toast(msg, ms = 2200) {
-  const t = $('toast');
-  t.textContent = msg; t.hidden = false;
-  clearTimeout(t._timer);
-  t._timer = setTimeout(() => { t.hidden = true; }, ms);
-}
 function fmtDate(ts) {
   if (!ts) return '';
   const d = new Date(ts);
@@ -605,22 +127,141 @@ function escapeHtml(s) {
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-/* ============ 标签页切换 ============ */
-/* ============ 标签页切换（v1.6.0：标签切换不进历史栈，返回键由 App 插件接管） ============ */
-function showPage(id) {
-  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.page === id));
-  document.querySelectorAll('.page').forEach((p) => p.classList.toggle('active', p.id === id));
-  /* v1.7.9：切页回到顶部 */
-  try { window.scrollTo(0, 0); } catch (e) {}
-  if (id === 'page-schedule') renderSchedule();
-  if (id === 'page-coursetable' && window.CourseSync && window.CourseSync.renderCourseTable) window.CourseSync.renderCourseTable();
+/* 页面、弹层与反馈。每页拥有自己的滚动区域，切换不会把之前的位置清零。 */
+function toast(message, ms = 2200, action) {
+  const t = $('toast');
+  clearTimeout(t._timer);
+  t.textContent = message;
+  if (action) {
+    const b = document.createElement('button');
+    b.textContent = action.label;
+    b.onclick = () => { t.hidden = true; action.run(); };
+    t.appendChild(b);
+  }
+  t.hidden = false;
+  t._timer = setTimeout(() => { t.hidden = true; }, ms);
+}
+function showPage(id, refresh = true) {
+  const next = $(id);
+  if (!next) return;
+  if (next.classList.contains('active')) {
+    next.querySelector('.content').scrollTop = 0;
+    return;
+  }
+  document.activeElement?.blur();
+  document.querySelectorAll('.tab').forEach((button, i) => {
+    const active = button.dataset.page === id;
+    button.classList.toggle('active', active);
+    if (active) {
+      button.setAttribute('aria-current', 'page');
+      button.parentElement.style.setProperty('--index', i);
+    } else button.removeAttribute('aria-current');
+  });
+  document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p === next));
+  if (id === 'page-schedule' && refresh) renderSchedule();
+  if (id === 'page-coursetable') window.CourseSync?.renderCourseTable();
   if (id === 'page-settings') loadSettingsUI();
   if (id === 'page-chat') renderChat();
-  if (window.GlassFX) window.GlassFX.refreshHeader();
 }
-document.querySelectorAll('.tab').forEach((tab) => {
-  tab.addEventListener('click', () => showPage(tab.dataset.page));
+document.querySelectorAll('.tab').forEach(tab => tab.onclick = () => showPage(tab.dataset.page));
+
+const openSheets = [];
+function syncModalFocus() {
+  const top = openSheets[openSheets.length - 1];
+  document.querySelectorAll('.page, .bottom-dock, .mask').forEach(el => {
+    el.inert = !!top && el !== top;
+  });
+}
+function showSheet(id) {
+  const el = $(id);
+  if (!el.hidden) return;
+  clearTimeout($('toast')._timer);
+  $('toast').hidden = true;
+  el._returnTo = document.activeElement;
+  el.hidden = false;
+  el.querySelector('.sheet-content').scrollTop = 0;
+  openSheets.push(el);
+  syncModalFocus();
+  el.querySelector('.sheet-header button')?.focus({preventScroll:true});
+}
+function hideSheet(id) {
+  const el = $(id);
+  if (el.hidden) return;
+  el.hidden = true;
+  const i = openSheets.indexOf(el);
+  if (i !== -1) openSheets.splice(i, 1);
+  syncModalFocus();
+  if (el._returnTo?.isConnected && el._returnTo.tagName !== 'INPUT') el._returnTo.focus({preventScroll:true});
+  el._returnTo = null;
+}
+function handleBack() {
+  if (!$('srcMask').hidden) closeSourceViewer();
+  else if (!$('detailMask').hidden) closeDetail();
+  else if (!$('calendarMask').hidden) hideSheet('calendarMask');
+  else if (!$('courseMask').hidden) window.CourseSync?.closeCourseDetail();
+  else if (!$('settingsSub').hidden) closeSettingsSub();
+  else if ($('page-schedule').classList.contains('active') && !$('searchBar').hidden) closeSearch();
+  else if ($('page-schedule').classList.contains('active') && dateFilter) filterByDay('');
+  else return false;
+  return true;
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !e.isComposing && handleBack()) e.preventDefault();
 });
+function bindAndroidBack() {
+  if (window.Capacitor?.isNativePlatform?.() === false) return;
+  const app = capacitorApp();
+  if (!app?.addListener) return;
+  const listener = app.addListener('backButton', () => {
+    if (handleBack()) return;
+    const minimize = app.minimizeApp || app.exitApp;
+    if (minimize) minimize().catch(() => {});
+  });
+  if (listener?.catch) listener.catch(() => {});
+}
+
+/* 支持 WebView 的两种软键盘行为：布局窗口缩小或只缩小 visualViewport。 */
+(function syncViewport() {
+  let width = innerWidth, full = innerHeight;
+  const viewport = window.visualViewport;
+  const root = document.documentElement;
+  function resize() {
+    if (innerWidth !== width) { width = innerWidth; full = innerHeight; }
+    if (viewport && viewport.scale !== 1) return;
+    const height = Math.round(viewport ? Math.min(innerHeight, viewport.height) : innerHeight);
+    full = Math.max(full, innerHeight);
+    const typing = !!document.activeElement?.matches('input, textarea');
+    const keyboard = typing && full - height > 115;
+    if (!typing) full = innerHeight;
+    root.classList.toggle('keyboard', keyboard);
+    root.style.setProperty('--app-height', height + 'px');
+  }
+  viewport?.addEventListener('resize', resize);
+  window.addEventListener('resize', resize);
+  document.addEventListener('focusout', () => requestAnimationFrame(resize));
+  resize();
+})();
+
+function promptAISettings() {
+  toast('请先配置 AI 提供方和 API Key', 4500, {
+    label: '去配置', run: () => { showPage('page-settings'); openSettingsSub('ai'); }
+  });
+}
+
+/* 文档解析库体积较大，只在首次选择对应类型的文件时加载。 */
+const readers = new Map();
+function loadReader(src) {
+  if (readers.has(src)) return readers.get(src);
+  const task = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = () => { readers.delete(src); s.remove(); reject(new Error('文档组件加载失败，请重试')); };
+    document.head.appendChild(s);
+  });
+  readers.set(src, task);
+  return task;
+}
 
 /* ============ 附件处理 ============ */
 let attachments = []; // {type:'image'|'text', name, dataUrl?, text?}
@@ -631,10 +272,10 @@ function renderAttachments() {
   attachments.forEach((a, i) => {
     const div = document.createElement('div');
     div.className = 'attach-item';
-    const label = a.type === 'image' ? `图片：${a.name}` : `文件：${a.name}`;
-    div.innerHTML = `<div class="left">${a.type === 'image' ? `<img src="${a.dataUrl}">` : '📄 '}<span class="name">${escapeHtml(label)}</span></div>`;
+    const label = a.name;
+    div.innerHTML = `<div class="left">${a.type === 'image' ? `<img src="${a.dataUrl}">` : icon('file')}<span class="name">${escapeHtml(label)}</span></div>`;
     const rm = document.createElement('button');
-    rm.className = 'rm'; rm.textContent = '✕';
+    rm.className = 'round'; rm.innerHTML = icon('x'); rm.setAttribute('aria-label', '移除 ' + a.name);
     rm.onclick = () => { attachments.splice(i, 1); renderAttachments(); };
     div.appendChild(rm);
     box.appendChild(div);
@@ -669,6 +310,7 @@ async function compressImage(file) {
 async function extractFileText(file) {
   const name = file.name.toLowerCase();
   if (name.endsWith('.pdf')) {
+    await loadReader('lib/pdf.min.js');
     const buf = await file.arrayBuffer();
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'lib/pdf.worker.min.js';
     const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
@@ -682,6 +324,7 @@ async function extractFileText(file) {
     return parts.join('\n');
   }
   if (name.endsWith('.docx')) {
+    await loadReader('lib/mammoth.browser.min.js');
     const buf = await file.arrayBuffer();
     const result = await mammoth.extractRawText({ arrayBuffer: buf });
     return result.value;
@@ -759,6 +402,7 @@ function buildUserContent(text) {
 }
 
 let lastParsed = null;
+let lastParsedInput = null;
 
 $('btnParse').onclick = async () => {
   const text = $('inputText').value.trim();
@@ -767,11 +411,13 @@ $('btnParse').onclick = async () => {
   if (!text && !hasImage && !fileTexts) { toast('请先输入文字，或添加图片/文件'); return; }
 
   const p = activeAI();
-  if (p.requiresKey && !p.apiKey) { toast('请先到「设置 → AI 配置」填写 API Key'); return; }
+  if (p.requiresKey && !p.apiKey) { promptAISettings(); return; }
   if (hasImage && !p.visionModel) { toast('未配置图片理解模型，请在「设置 → AI 配置」填写，或去掉图片'); return; }
 
   const btn = $('btnParse');
-  btn.disabled = true;
+  const input = { text: $('inputText').value, files: attachments.slice(), srcs: collectParseSources() };
+  lastParsed = lastParsedInput = null;
+  btn.disabled = $('btnClearParse').disabled = true;
   const status = $('parseStatus');
   status.className = 'status';
   status.innerHTML = '<span class="spinner"></span>AI 正在解析，请稍候…';
@@ -809,7 +455,9 @@ $('btnParse').onclick = async () => {
     const parsed = TodoUtils.dedupeParsed(rawList);
     if (parsed.length < rawList.length) toast(`已合并 ${rawList.length - parsed.length} 条重复事项`);
     lastParsed = parsed;
+    lastParsedInput = input;
     renderParseResult(parsed);
+    if ($('page-input').classList.contains('active')) $('parseResult').scrollIntoView({ block: 'nearest' });
     status.textContent = '';
     if (aiResult.usage) {
       const u = aiResult.usage;
@@ -820,7 +468,7 @@ $('btnParse').onclick = async () => {
     status.className = 'status error';
     status.textContent = '解析失败：' + err.message;
   } finally {
-    btn.disabled = false;
+    btn.disabled = $('btnClearParse').disabled = false;
   }
 };
 
@@ -837,6 +485,8 @@ function parseModelJson(raw) {
 
 function renderParseResult(todos) {
   const box = $('resultTodos');
+  $('parseCount').textContent = todos.length ? todos.length + ' 项' : '';
+  $('btnSaveResult').disabled = !todos.length;
   box.innerHTML = '';
   if (!todos.length) {
     box.innerHTML = '<div class="result-item">未从中识别出待办或日程事项，换种方式描述试试？</div>';
@@ -847,15 +497,14 @@ function renderParseResult(todos) {
     const div = document.createElement('div');
     div.className = 'result-item';
     const due = parseDue(t.due);
-    const isSched = due && t.remind;
     const past = TodoUtils.isPastDue(t);
-    const tagText = past ? '已过期' : (isSched ? '日程' : '待安排');
-    const tagClass = past ? 'past' : (isSched ? 'sched' : '');
-    div.innerHTML = `
-      <span class="tag ${tagClass}">${tagText}</span>
-      <span>${escapeHtml(t.title)}${t.detail ? `<span class="due">${escapeHtml(t.detail)}</span>` : ''}${due ? `<span class="due"${past ? ' style="color:var(--danger)"' : ''}>⏰ ${fmtDate(due)}${past ? '（已过期）' : ''}</span>` : ''}</span>
-      <button class="edit-item" title="编辑这条" aria-label="编辑">✎</button>
-      <button class="rm-item" title="移除这条" aria-label="移除">✕</button>`;
+    const when = due ? fmtDate(due) + (past ? ' · 已过时' : '') : '未安排时间';
+    div.innerHTML =
+      '<div class="result-copy">' + escapeHtml(t.title) +
+      (t.detail ? '<span class="due">' + escapeHtml(t.detail) + '</span>' : '') +
+      '<span class="due' + (past ? ' past' : '') + '">' + when + '</span></div>' +
+      '<button class="edit-item round" aria-label="编辑">' + icon('edit') + '</button>' +
+      '<button class="rm-item round" aria-label="移除">' + icon('x') + '</button>';
     div.querySelector('.edit-item').onclick = () => openParsedEdit(idx);
     div.querySelector('.rm-item').onclick = () => {
       lastParsed.splice(idx, 1);
@@ -867,7 +516,7 @@ function renderParseResult(todos) {
 }
 
 $('btnDiscardResult').onclick = () => {
-  lastParsed = null;
+  lastParsed = lastParsedInput = null;
   $('parseResult').hidden = true;
   $('parseStatus').textContent = '';
 };
@@ -880,40 +529,10 @@ $('btnClearParse').onclick = () => {
   const fi = $('fileImage'), fd = $('fileDoc');
   if (fi) fi.value = '';
   if (fd) fd.value = '';
-  lastParsed = null;
+  lastParsed = lastParsedInput = null;
   $('parseResult').hidden = true;
   $('parseStatus').textContent = '';
   toast('已清空输入');
-};
-
-/* v1.9.11：日程快速添加 + 空状态 */
-function quickAddTodo() {
-  const inp = $('quickAddInput');
-  const title = inp.value.trim();
-  if (!title) { toast('请输入待办标题'); inp.focus(); return; }
-  const todos = getTodos();
-  todos.push({
-    id: Date.now(),
-    title,
-    detail: '',
-    done: false,
-    createdAt: Date.now(),
-    due: null,
-    remind: false
-  });
-  saveTodos(todos);
-  inp.value = '';
-  renderSchedule();
-  toast('已添加，点卡片可设时间');
-}
-$('quickAddBtn').onclick = quickAddTodo;
-$('quickAddInput').addEventListener('keydown', (e) => {
-  if (e.isComposing) return;
-  if (e.key === 'Enter') { e.preventDefault(); quickAddTodo(); }
-});
-$('emptyParse').onclick = () => {
-  showPage('page-input');
-  setTimeout(() => { const el = $('inputText'); if (el) el.focus(); }, 120);
 };
 
 /* v1.9.11：课程表空状态 */
@@ -946,32 +565,37 @@ function normTitle(s) {
   }
 }
 /* 把新识别到的事项并入已有事项：详情取两次的并集（按行去重），时间以新通知为准 */
-async function mergeTodoInto(existing, incoming) {
-  const lines = [];
-  const push = (s) => {
-    String(s || '').split(/\n+/).forEach((x) => {
-      x = x.trim();
-      if (x && lines.indexOf(x) < 0) lines.push(x);
-    });
-  };
-  push(existing.detail);
-  push(incoming.detail);
-  existing.detail = lines.join('\n');
-  if (incoming.remind && incoming.due) {
-    await cancelNotification(existing);
+function mergeTodoInto(existing, incoming) {
+  const lines = ((existing.detail || '') + '\n' + incoming.detail).split(/\n+/).map(s => s.trim()).filter(Boolean);
+  existing.detail = [...new Set(lines)].join('\n');
+  if (incoming.due && (incoming.remind || !existing.due)) {
     existing.due = incoming.due;
-    existing.remind = true;
-    existing.notifyId = await scheduleNotification(existing);
-  } else if (!existing.due && incoming.due) {
-    existing.due = incoming.due;
-    existing.remind = false;
-    existing.notifyId = null;
+    existing.remind = !!incoming.remind;
   }
-  existing.done = false; // 收到新通知说明事项仍然有效
-  existing.doneAt = null; /* v1.8.8：恢复未完成 → 原始来源不再倒计时清理 */
-  /* v1.8.7：原始来源一起合并（同一活动两次通知的原文件都保留） */
-  if (incoming.srcs && incoming.srcs.length) existing.srcs = mergeSrcs(existing.srcs, incoming.srcs);
-  return existing;
+  setDone(existing, false);
+  if (incoming.srcs?.length) existing.srcs = mergeSrcs(existing.srcs, incoming.srcs);
+}
+
+// 与解析预览一致，跨天的同名日程各自保留。不要把普通事项合并进同步课程。
+function addOrMerge(todos, changes, incoming) {
+  const name = normTitle(incoming.title);
+  const day = incoming.due && fmtDayKey(incoming.due);
+  const matches = name && todos.filter(t => !t.courseKey && normTitle(t.title) === name &&
+    (t.due ? fmtDayKey(t.due) : null) === day);
+  const before = matches && (matches.find(t => !t.done) || matches[0]);
+  if (before) {
+    const item = { ...before };
+    mergeTodoInto(item, incoming);
+    todos[todos.indexOf(before)] = item;
+    const prior = changes.find(c => c.item === before);
+    if (prior) prior.item = item;
+    else changes.push({ before, item });
+    return true;
+  }
+  const item = { ...incoming, id: nextTodoId(todos), createdAt: Date.now(), done: false, notifyId: null };
+  todos.unshift(item);
+  changes.push({ before: null, item });
+  return false;
 }
 
 /* ============ 原始来源（v1.8.7） ============ */
@@ -1003,57 +627,31 @@ function mergeSrcs(a, b) {
   return list.slice(-8); /* 最多留 8 份，避免占满本地存储 */
 }
 
-$('btnSaveResult').onclick = async () => {
-  if (!lastParsed || !lastParsed.length) { toast('没有可保存的事项'); return; }
-  const srcs = collectParseSources();
+$('btnSaveResult').onclick = () => {
+  if (!lastParsed?.length) { toast('没有可保存的事项'); return; }
+  const srcs = lastParsedInput?.srcs || collectParseSources();
   const todos = getTodos();
-  let schedCount = 0;
+  const changes = [];
   let mergedCount = 0;
   for (const t of lastParsed) {
     const due = parseDue(t.due);
-    const incoming = {
-      title: String(t.title),
-      detail: String(t.detail || ''),
-      due: due || null,
-      remind: !!(due && t.remind),
-      srcs: srcs
-    };
-    const nt = normTitle(incoming.title);
-    const dup = nt ? (todos.find((x) => !x.done && normTitle(x.title) === nt)
-      || todos.find((x) => normTitle(x.title) === nt)) : null;
-    if (dup) {
-      /* 同一活动：合并为一条，详情=两次结合，时间以新通知为准 */
-      await mergeTodoInto(dup, incoming);
-      if (dup.remind) schedCount++;
-      mergedCount++;
-    } else {
-      const item = {
-        id: Date.now() + Math.floor(Math.random() * 10000),
-        title: incoming.title,
-        detail: incoming.detail,
-        done: false,
-        createdAt: Date.now(),
-        due: incoming.remind ? incoming.due : null,
-        remind: incoming.remind,
-        notifyId: null,
-        srcs: srcs.length ? srcs : undefined /* v1.8.7：保留原始输入，详情页可查看 */
-      };
-      if (item.remind) {
-        item.notifyId = await scheduleNotification(item);
-        schedCount++;
-      }
-      todos.unshift(item);
-    }
+    if (addOrMerge(todos, changes, {
+      title: String(t.title), detail: String(t.detail || ''), due, remind: !!(due && t.remind),
+      srcs: srcs.length ? srcs : undefined
+    })) mergedCount++;
   }
-  saveTodos(todos);
-  toast(mergedCount
-    ? `已保存，自动合并重复 ${mergedCount} 项${schedCount ? `（含 ${schedCount} 个提醒）` : ''}`
-    : `已保存 ${lastParsed.length} 项${schedCount ? `（含 ${schedCount} 个提醒）` : ''}`);
-  showPage('page-schedule');
+  if (!persistChanges(todos, changes)) return;
+  toast('已保存 ' + changes.length + ' 项' + (mergedCount ? '，合并重复 ' + mergedCount + ' 项' : ''));
+  revealSchedule(changes[0].item);
+  $('parseStatus').textContent = '';
   lastParsed = null;
   $('parseResult').hidden = true;
-  $('inputText').value = '';
-  attachments = [];
+  // 等待模型时继续输入的新内容要留下，日程所附的原文以提交时为准。
+  if (lastParsedInput) {
+    if ($('inputText').value === lastParsedInput.text) $('inputText').value = '';
+    attachments = attachments.filter(a => !lastParsedInput.files.includes(a));
+  }
+  lastParsedInput = null;
   renderAttachments();
 };
 
@@ -1156,17 +754,6 @@ function barServicePlugin() {
   } catch (e) {}
   return null;
 }
-/* v1.9.17：读取真实状态栏高度，子页顶部只留必要留白 */
-function syncSafeAreas() {
-  try {
-    const bp = barServicePlugin();
-    if (!bp || !bp.getMetrics) return;
-    bp.getMetrics().then((m) => {
-      if (m && m.statusBar > 0) document.documentElement.style.setProperty('--status-bar', m.statusBar + 'px');
-    }).catch(() => {});
-  } catch (e) {}
-}
-
 async function updateTodayBar() {
   if (!getSettings().todayBarEnabled) {
     const bpOff = barServicePlugin();
@@ -1181,7 +768,9 @@ async function updateTodayBar() {
 
     /* v1.8.12：课程已是独立日程（带 due/endTs），常驻栏与待办统一处理 */
     const entries = [];
+    const includeCourses = window.CourseSync?.getSettings().showInBar !== false;
     getTodos()
+      .filter(t => includeCourses || !t.courseKey)
       .filter((t) => !t.done && t.due && t.due >= start && t.due < end)
       .forEach((t) => entries.push({
         ts: t.due,
@@ -1236,326 +825,6 @@ function refreshTodayBar() {
   clearTimeout(_barTimer);
   _barTimer = setTimeout(updateTodayBar, 400);
 }
-
-/* ============ 日程（v1.2.0 合并待办视图） ============ */
-/* v1.8.11：已完成区固定展开显示，不再需要展开/收起状态 */
-
-function fmtDayKey(ts) {
-  const d = new Date(ts);
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-function dayLabel(ts) {
-  const key = fmtDayKey(ts);
-  const d = new Date();
-  if (key === fmtDayKey(d.getTime())) return '今天';
-  if (key === fmtDayKey(d.getTime() + 86400000)) return '明天';
-  const dt = new Date(ts);
-  const week = ['日', '一', '二', '三', '四', '五', '六'][dt.getDay()];
-  return `${dt.getMonth() + 1}月${dt.getDate()}日 周${week}`;
-}
-
-function scheduleCard(t, all) {
-  const div = document.createElement('div');
-  const overdue = t.due && !t.done && t.due < Date.now();
-  div.className = 'card-item' + (t.done ? ' done' : '') + (overdue ? ' overdue' : '');
-  const notifyTxt = (t.notifyId || t.courseKey) ? '' : ' · 未设通知';
-  div.innerHTML = `
-      <button class="chk ${t.done ? 'checked' : ''}">${t.done ? '✓' : ''}</button>
-      <div class="body">
-        <div class="title">${escapeHtml(t.title)}</div>
-        ${t.detail ? `<div class="meta">${escapeHtml(t.detail)}</div>` : ''}
-        ${t.due ? `<div class="meta">⏰ ${fmtDate(t.due)}${overdue ? '（已过时）' : ''}${t.done ? '' : notifyTxt}</div>` : ''}
-        <div class="state-row">
-          <button class="st-btn" data-b="unstarted" type="button">未开始</button>
-          <button class="st-btn" data-b="unfinished" type="button">未完成</button>
-          <button class="st-btn" data-b="done" type="button">已完成</button>
-        </div>
-      </div>
-      <button class="del">✕</button>`;
-  const curBucket = todoBucketOf(t);
-  const stateLabels = { unstarted: '移回未开始', unfinished: '标为未完成', done: '标为完成' };
-  div.querySelectorAll('.st-btn').forEach((btn) => {
-    if (btn.dataset.b === curBucket) { btn.remove(); return; }
-    btn.textContent = stateLabels[btn.dataset.b] || btn.textContent;
-    btn.onclick = async (e) => {
-      e.stopPropagation();
-      const b = btn.dataset.b;
-      await applyTodoBucket(t, b);
-      toast(b === 'done' ? '已移到「已完成」' : b === 'unfinished' ? '已移到「未完成」' : '已移回「未开始」');
-    };
-  });
-  div.querySelector('.chk').onclick = async () => {
-    const nextDone = !t.done;
-    await applyTodoBucket(t, nextDone ? 'done' : 'unfinished');
-    toast(nextDone ? '已移到「已完成」' : '已移到「未完成」');
-  };
-  div.querySelector('.del').onclick = async () => {
-    if (!confirm(t.courseKey ? '确定删除这一天的这节课吗？删除后不会再生成。' : '确定删除这一项吗？')) return;
-    await cancelNotification(t);
-    /* v1.8.12：删除课程日程 → 永久关闭该节次，不再重新生成、也不再提醒 */
-    if (t.courseKey) {
-      try {
-        window.CourseSync.closeSessionKeys([t.courseKey]);
-        window.CourseSync.scheduleCourseNotifications();
-      } catch (e) {}
-    }
-    saveTodos(all.filter((x) => x.id !== t.id));
-    renderSchedule();
-  };
-  div.classList.add('clickable');
-  div.addEventListener('click', (e) => {
-    if (e.target.closest('.chk') || e.target.closest('.del') || e.target.closest('.st-btn')) return;
-    if (div._swipeBlock) { div._swipeBlock = false; return; }
-    openDetail(t.id);
-  });
-  /* v1.9.64：横滑手势彻底给原生纵向惯性让路。
-     - pointerdown 不 setPointerCapture、不改 transition；
-     - 未锁定前绝不 preventDefault，纵向位移占优立即放弃横滑交还原生滚动（滑到底/顶不再半路刹停）；
-     - 仅 |mx|>12 且 |mx|>|my|*1.6（明显水平）才锁定横划；
-     - pointercancel 只复位，绝不触发完成/移栏。 */
-  {
-    let sx = 0, sy = 0, dx = 0, pid = null, active = false, decided = false, captured = false;
-    const THRESH = 72;
-    const resetCard = (withTransition) => {
-      if (captured && pid != null) { try { div.releasePointerCapture(pid); } catch (e) {} }
-      captured = false; pid = null;
-      active = false; decided = false; dx = 0;
-      if (withTransition) div.style.transition = 'transform .2s ease, opacity .2s ease';
-      div.style.transform = '';
-      div.style.opacity = '';
-      if (withTransition) setTimeout(() => { if (!active) div.style.transition = ''; }, 220);
-    };
-    div.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('.chk') || e.target.closest('.del') || e.target.closest('.st-btn')) return;
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      active = true; decided = false; captured = false; dx = 0; pid = e.pointerId;
-      sx = e.clientX; sy = e.clientY;
-      /* 不设 transition='none'，不捕获指针，避免干扰系统滚动手势识别 */
-    });
-    div.addEventListener('pointermove', (e) => {
-      if (!active || e.pointerId !== pid) return;
-      const mx = e.clientX - sx, my = e.clientY - sy;
-      if (!decided) {
-        /* 竖向趋势明显 → 立即交还系统原生滚动，不动样式、不 preventDefault */
-        if (Math.abs(my) >= 8 && Math.abs(my) >= Math.abs(mx) * 0.85) {
-          active = false; decided = false; pid = null; dx = 0;
-          return;
-        }
-        if (Math.abs(mx) > 12 && Math.abs(mx) > Math.abs(my) * 1.6) {
-          decided = true;
-          div._swipeBlock = true;
-          div.style.transition = 'none';
-          try { div.setPointerCapture(e.pointerId); captured = true; } catch (err) {}
-        } else return;
-      }
-      if (e.cancelable) e.preventDefault(); /* 仅锁定横划后才阻止默认 */
-      dx = mx;
-      div.style.transform = 'translateX(' + dx + 'px)';
-      div.style.opacity = String(1 - Math.min(Math.abs(dx) / 280, .28));
-    }, { passive: false });
-    div.addEventListener('pointerup', () => {
-      if (!active) return;
-      if (decided && Math.abs(dx) >= THRESH) {
-        active = false; decided = false;
-        if (captured && pid != null) { try { div.releasePointerCapture(pid); } catch (e) {} }
-        captured = false; pid = null;
-        const dir = dx > 0 ? 1 : -1;
-        const toDone = !t.done;
-        div.style.transition = 'transform .18s ease, opacity .18s ease';
-        div.style.transform = 'translateX(' + (dir * 420) + 'px)';
-        div.style.opacity = '0';
-        setTimeout(async () => {
-          await applyTodoBucket(t, toDone ? 'done' : 'unfinished');
-          toast(toDone ? '已移到「已完成」' : '已移到「未完成」');
-        }, 160);
-        dx = 0;
-      } else {
-        resetCard(true);
-      }
-    });
-    div.addEventListener('pointercancel', () => { if (active || dx) resetCard(true); });
-  }
-  return div;
-}
-
-/* v1.8.11：已完成区常显，无需展开动作 */
-window.__aitodoExpandDone = () => {};
-
-let schTab = store.get('scheduleTabPref', 'unstarted');
-if (!['unstarted', 'unfinished', 'done'].includes(schTab)) schTab = 'unstarted';
-function setSchTab(tab) {
-  if (!['unstarted', 'unfinished', 'done'].includes(tab)) return;
-  schTab = tab;
-  try { store.set('scheduleTabPref', tab); } catch (e) {}
-  renderSchedule();
-}
-document.querySelectorAll('.sch-tab').forEach((b) => {
-  b.addEventListener('click', () => setSchTab(b.dataset.stab));
-});
-
-function renderSchedule() {
-  try {
-    if (window.CourseSync) { window.CourseSync.dropStaleSessions(); window.CourseSync.rollSessions(); }
-  } catch (e) {}
-  const all = getTodos();
-  const unstarted = all.filter((t) => todoBucketOf(t) === 'unstarted');
-  const unfinished = all.filter((t) => todoBucketOf(t) === 'unfinished');
-  const done = all.filter((t) => todoBucketOf(t) === 'done');
-
-  const cu = $('cntUnstarted'); if (cu) cu.textContent = unstarted.length;
-  const cuf = $('cntUnfinished'); if (cuf) cuf.textContent = unfinished.length;
-  const cd = $('cntDone'); if (cd) cd.textContent = done.length;
-  document.querySelectorAll('.sch-tab').forEach((b) => b.classList.toggle('active', b.dataset.stab === schTab));
-
-  try {
-    if (window.CourseSync && window.CourseSync.renderScheduleHeader) window.CourseSync.renderScheduleHeader();
-    const csBlock = $('courseScheduleBlock'); if (csBlock) csBlock.hidden = true;
-  } catch (e) {}
-
-  const emptyEl = $('scheduleEmpty');
-  if (emptyEl) emptyEl.hidden = all.length > 0 || schTab !== 'unstarted';
-  const cntEl = $('schCount'); if (cntEl) cntEl.textContent = all.length;
-  const d = new Date();
-  const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const todayEl = $('schTodayCount');
-  if (todayEl) todayEl.textContent = all.filter((t) => !t.done && t.due >= dayStart && t.due < dayStart + 86400000).length;
-
-  /* 面板一：未开始（未手动标记的全部留在此，到期仅红字不移位） */
-  const pu = $('paneUnstarted'); if (pu) pu.hidden = schTab !== 'unstarted';
-  const withDue = unstarted.filter((t) => t.due).slice().sort((a, b) => a.due - b.due);
-  const unsched = unstarted.filter((t) => !t.due).sort((a, b) => b.createdAt - a.createdAt);
-  const dayTs = {}, ordered = [];
-  const addDay = (ts) => { const k = fmtDayKey(ts); if (!(k in dayTs)) { dayTs[k] = ts; ordered.push(k); } else if (ts < dayTs[k]) dayTs[k] = ts; };
-  withDue.forEach((t) => addDay(t.due));
-  ordered.sort((a, b) => dayTs[a] - dayTs[b]);
-  const box = $('scheduleList');
-  if (box) {
-    box.innerHTML = '';
-    ordered.forEach((k) => {
-      const dayItems = withDue.filter((t) => fmtDayKey(t.due) === k);
-      const h = document.createElement('div'); h.className = 'date-head';
-      const wk = dayItems.find((t) => t.courseKey && t.weekNo);
-      h.textContent = dayLabel(dayTs[k]) + (wk ? `（第${wk.weekNo}周）` : '');
-      box.appendChild(h);
-      dayItems.slice().sort((a, b) => a.due - b.due).forEach((t) => box.appendChild(scheduleCard(t, all)));
-    });
-  }
-  const ubBlock = $('unschedBlock'); if (ubBlock) ubBlock.hidden = !unsched.length;
-  const ub = $('unschedList'); if (ub) { ub.innerHTML = ''; unsched.forEach((t) => ub.appendChild(scheduleCard(t, all))); }
-  const uEmpty = $('unstartedEmpty'); if (uEmpty) uEmpty.hidden = unstarted.length > 0;
-
-  /* 面板二：未完成（手动标记为未完成的） */
-  const pb = $('unfinishedBlock'); if (pb) pb.hidden = schTab !== 'unfinished';
-  const ufl = $('unfinishedList');
-  /* v1.9.64：未完成、已完成均降序（due 晚的在前；无 due 的 createdAt 新的在前） */
-  const ufSort = (a, b) => (!!a.due !== !!b.due) ? (a.due ? -1 : 1) : ((b.due || b.createdAt || 0) - (a.due || a.createdAt || 0));
-  if (ufl) {
-    ufl.innerHTML = '';
-    unfinished.slice().sort(ufSort).forEach((t) => ufl.appendChild(scheduleCard(t, all)));
-  }
-  const ufEmpty = $('unfinishedEmpty'); if (ufEmpty) ufEmpty.hidden = unfinished.length > 0;
-
-  /* 面板三：已完成 */
-  const doneItems = done.slice().sort(ufSort);
-  const dc = $('doneCount'); if (dc) dc.textContent = doneItems.length;
-  const dbk = $('doneBlock'); if (dbk) dbk.hidden = schTab !== 'done';
-  const db = $('doneList');
-  if (db) { db.innerHTML = ''; doneItems.forEach((t) => db.appendChild(scheduleCard(t, all))); }
-  const dEmpty = $('doneEmpty'); if (dEmpty) dEmpty.hidden = doneItems.length > 0;
-}
-
-/* v1.8.11：一键清理已完成的日程；v1.8.12：课程节次清理后永久关闭，不再重新生成 */
-$('btnClearDone').onclick = async () => {
-  const todos = getTodos();
-  const doneTodos = todos.filter((t) => t.done);
-  if (!doneTodos.length) { toast('还没有已完成的日程'); return; }
-  if (!confirm('确定清理全部已完成的日程吗？\n（含已保存的原始来源，清理后不可恢复）')) return;
-  const courseKeys = doneTodos.filter((t) => t.courseKey).map((t) => t.courseKey);
-  for (const t of doneTodos) await cancelNotification(t);
-  saveTodos(todos.filter((t) => !t.done));
-  if (courseKeys.length) {
-    try {
-      window.CourseSync.closeSessionKeys(courseKeys);      /* 永久关闭，避免又被生成成未完成 */
-      window.CourseSync.scheduleCourseNotifications();     /* 同步取消这些节次的提醒 */
-    } catch (e) {}
-  }
-  renderSchedule();
-  toast('已清理已完成的日程');
-};
-
-/* v1.8.6：日程页的手动添加入口已移除（统一走「解析」页或 AI 助手） */
-
-/* v1.9.35：日程页自制顶部回弹——内容下有阻尼、松手弹回，导航栏不参与系统拉伸 */
-(function initTopBounce() {
-  /* v1.9.64：不调用 preventDefault（Java 层已 OVER_SCROLL_NEVER，原生不会拉伸），
-     只在顶部明确下拉 >6px 时位移内容；一旦手指向上或列表滚离顶部立即交还原生惯性。 */
-  const page = $('page-schedule');
-  const scroller = $('scheduleScrollBody');
-  if (!page || !scroller) return;
-  const MAX = 180, K = 260;
-  let startY = 0, pulling = false, tracking = false, dy = 0, pending = 0, raf = 0, releaseTimer = 0;
-
-  function apply(next) {
-    dy = next;
-    scroller.style.transform = next > 0.3 ? 'translate3d(0,' + next.toFixed(1) + 'px,0)' : '';
-  }
-  function springBack() {
-    const dur = 0.28 + Math.min(dy, MAX) / MAX * 0.18;
-    scroller.style.transition = 'transform ' + dur.toFixed(2) + 's cubic-bezier(.22,.9,.32,1)';
-    apply(0);
-    clearTimeout(releaseTimer);
-    releaseTimer = setTimeout(() => { scroller.style.transition = ''; scroller.style.willChange = ''; }, 500);
-  }
-  function stopPullToNative() {
-    tracking = false; pulling = false;
-    if (raf) { cancelAnimationFrame(raf); raf = 0; }
-    pending = 0;
-    if (dy > 0.3) springBack();
-    else { dy = 0; scroller.style.transform = ''; scroller.style.transition = ''; scroller.style.willChange = ''; }
-  }
-
-  page.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1) { stopPullToNative(); return; }
-    const sy = window.scrollY || document.documentElement.scrollTop || 0;
-    if (sy > 0) { tracking = false; return; }
-    tracking = true; pulling = false; dy = 0; pending = 0;
-    startY = e.touches[0].clientY;
-  }, { passive: true });
-
-  page.addEventListener('touchmove', (e) => {
-    if (!tracking || e.touches.length !== 1) return;
-    const sy = window.scrollY || document.documentElement.scrollTop || 0;
-    const delta = e.touches[0].clientY - startY;
-    /* 向上滑或列表已滚离顶部 → 立即放弃回弹，原生滚动/惯性全权接管 */
-    if (delta <= 0 || sy > 1) { stopPullToNative(); return; }
-    /* 还没满 6px 且尚未进入回弹 → 继续观察，不打断系统手势识别 */
-    if (!pulling && delta < 6) return;
-
-    if (!pulling) {
-      pulling = true;
-      scroller.style.willChange = 'transform';
-      scroller.style.transition = 'none';
-    }
-    pending = MAX * (1 - Math.exp(-Math.max(0, delta - 4) / K));
-    if (!raf) raf = requestAnimationFrame(() => { raf = 0; apply(pending); });
-    /* 刻意不调用 e.preventDefault()，原生惯性链不被掐断 */
-  }, { passive: true });
-
-  const finish = () => {
-    tracking = false;
-    if (!pulling) return;
-    pulling = false;
-    if (raf) { cancelAnimationFrame(raf); raf = 0; }
-    if (dy > 0.3 || pending > 0.3) {
-      if (dy <= 0.3 && pending > 0.3) apply(pending);
-      springBack();
-    } else { dy = 0; scroller.style.transform = ''; scroller.style.transition = ''; scroller.style.willChange = ''; }
-    pending = 0;
-  };
-  page.addEventListener('touchend', finish, { passive: true });
-  page.addEventListener('touchcancel', finish, { passive: true });
-})();
 
 /* ============ 设置 ============ */
 let aiEditingId = null;
@@ -1636,11 +905,14 @@ function loadSettingsUI() {
   }
   fillAIForm(cfg, cfg.active);
   $('setTodayBar').checked = s.todayBarEnabled !== false;
-  try {
-    bgConfig = getBgConfig();
-    applyBackground();
-    renderBackgroundUI();
-  } catch (e) {}
+  updateSettingsSummary();
+}
+function updateSettingsSummary() {
+  const p = activeAI();
+  const count = window.CourseSync?.getList().length || 0;
+  $('aiSummary').textContent = p.requiresKey && !p.apiKey ? '待配置' : p.name;
+  $('courseSummary').textContent = count ? count + ' 门' : '尚未同步';
+  window.CloudSync?.refreshSettingsUI();
 }
 
 $('setAiProvider').addEventListener('change', () => {
@@ -1790,13 +1062,11 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /* 设置页：主菜单 → 全屏子页（v1.6.0） */
-const SUB_TITLES = { appearance: '外观', ai: 'AI 配置', course: '课表同步', cloud: '云盘同步', notify: '通知与提醒', guide: '使用指南', data: '数据管理' };
+const SUB_TITLES = { ai: 'AI 配置', course: '课表同步', cloud: '云盘同步', notify: '通知与提醒', guide: '使用指南', data: '数据管理' };
 function openSettingsSub(key) {
   document.querySelectorAll('.sub-pane').forEach((p) => { p.hidden = p.dataset.sub !== key; });
   $('subTitle').textContent = SUB_TITLES[key] || '设置';
-  $('settingsSub').hidden = false;
-  document.body.classList.add('sub-open');
-  if (key === 'appearance') renderBackgroundUI();
+  showSheet('settingsSub');
   // v1.7.0：打开课表子页时刷新其状态与预览
   if (key === 'course' && window.CourseSync) {
     try { window.CourseSync.loadSettingsUI(); } catch (e) {}
@@ -1808,8 +1078,10 @@ function openSettingsSub(key) {
   if (key === 'guide') refreshGuide();
 }
 function closeSettingsSub() {
-  $('settingsSub').hidden = true;
-  document.body.classList.remove('sub-open');
+  $('setApiKey').type = 'password';
+  $('btnToggleKey').textContent = '显示';
+  updateSettingsSummary();
+  hideSheet('settingsSub');
 }
 document.querySelectorAll('.set-link').forEach((b) => {
   b.addEventListener('click', () => openSettingsSub(b.dataset.sub));
@@ -1856,7 +1128,7 @@ $('btnExportDiag').onclick = () => {
 };
 
 $('btnClearData').onclick = async () => {
-  if (!confirm('确定清空所有待办、日程和设置吗？此操作不可恢复。')) return;
+  if (!confirm('清空日程、课表、对话和设置？开启云盘同步时也会清理对应文件。此操作不可恢复。')) return;
   const todos = getTodos();
   for (const t of todos) await cancelNotification(t);
   // v1.7.0：课表数据与课程提醒一并清除
@@ -1868,6 +1140,8 @@ $('btnClearData').onclick = async () => {
     if (_keepCsTok !== null) localStorage.setItem('cloudSyncToken', _keepCsTok);
     if (_keepCsCfg !== null) localStorage.setItem('cloudSyncMdConfig', _keepCsCfg);
   } catch (e) {}
+  clearFilters();
+  selectBucket('unstarted');
   loadSettingsUI();
   renderSchedule();
   try { if (window.CloudSync) window.CloudSync.onTodosSaved(); } catch (e) {}
@@ -1924,6 +1198,20 @@ const CHAT_TOOL_LABELS = {
   complete_course_session: '完成某节课', delete_course_session: '删除某节课'
 };
 
+function saveError() {
+  return JSON.stringify({ ok: false, error: '未能保存，请检查本机存储空间' });
+}
+function changeChatBucket(id, title, target) {
+  const todos = getTodos();
+  const t = id != null ? todos.find(x => x.id === id) :
+    findByTitle(todos.filter(x => !!x.done !== (target === 'done')), title);
+  if (!t) return JSON.stringify({ ok: false, error: '未找到该事项' });
+  const item = { ...t };
+  moveToBucket(item, target);
+  if (!persistItem(todos, t, item)) return saveError();
+  renderSchedule();
+  return JSON.stringify({ ok: true, title: item.title });
+}
 const CHAT_ACTIONS = {
   async list_todos({ filter = 'all' }) {
     const all = getTodos();
@@ -1940,28 +1228,16 @@ const CHAT_ACTIONS = {
   async add_todo({ title, detail, due, remind }) {
     const dueTs = due ? parseDue(due) : null;
     if (due && !dueTs) return JSON.stringify({ ok: false, error: '时间格式应为 YYYY-MM-DD HH:mm' });
-    const wantRemind = remind === undefined ? !!dueTs : !!remind;
+    if (!String(title || '').trim()) return JSON.stringify({ ok: false, error: '请填写日程标题' });
     const todos = getTodos();
-    /* v1.7.5：同一活动重复添加 → 合并（详情=并集，时间以新通知为准） */
-    const nt = normTitle(String(title || ''));
-    const dup = nt ? (todos.find((x) => !x.done && normTitle(x.title) === nt)
-      || todos.find((x) => normTitle(x.title) === nt)) : null;
-    if (dup) {
-      await mergeTodoInto(dup, { title: String(title), detail: String(detail || ''), due: dueTs, remind: !!(dueTs && wantRemind) });
-      saveTodos(todos);
-      renderSchedule();
-      return JSON.stringify({ ok: true, merged: true, id: dup.id, title: dup.title, due: dup.due ? fmtDate(dup.due) : null, remind: dup.remind });
-    }
-    const item = {
-      id: Date.now() + Math.floor(Math.random() * 10000),
-      title: String(title), detail: String(detail || ''), done: false,
-      createdAt: Date.now(), due: dueTs, remind: !!(dueTs && wantRemind), notifyId: null
-    };
-    if (item.remind) item.notifyId = await scheduleNotification(item);
-    todos.unshift(item);
-    saveTodos(todos);
+    const changes = [];
+    const merged = addOrMerge(todos, changes, {
+      title: String(title), detail: String(detail || ''), due: dueTs, remind: !!dueTs && remind !== false
+    });
+    if (!persistChanges(todos, changes)) return saveError();
     renderSchedule();
-    return JSON.stringify({ ok: true, id: item.id, title: item.title, due: item.due ? fmtDate(item.due) : null, remind: item.remind });
+    const {item} = changes[0];
+    return JSON.stringify({ ok: true, merged, id: item.id, title: item.title, due: item.due ? fmtDate(item.due) : null, remind: item.remind });
   },
   async update_todo({ id, title, new_title, detail, due, remind }) {
     const todos = getTodos();
@@ -1969,55 +1245,34 @@ const CHAT_ACTIONS = {
     if (!t) return JSON.stringify({ ok: false, error: '未找到该事项，可先 list_todos 确认' });
     const dueTs = due !== undefined ? (due ? parseDue(due) : null) : undefined;
     if (due && !dueTs) return JSON.stringify({ ok: false, error: '时间格式应为 YYYY-MM-DD HH:mm' });
-    const dueChanged = dueTs !== undefined && dueTs !== t.due;
-    if (dueChanged || remind !== undefined) await cancelNotification(t);
-    if (new_title) t.title = String(new_title);
-    if (detail !== undefined) t.detail = String(detail || '');
-    if (dueTs !== undefined) t.due = dueTs;
-    if (remind !== undefined) t.remind = !!remind;
-    else if (dueChanged && !t.due) t.remind = false;
-    t.notifyId = (t.remind && t.due && t.due > Date.now()) ? await scheduleNotification(t) : null;
-    saveTodos(todos);
+    if (t.courseKey) return JSON.stringify({ ok: false, error: '课程时间和地点由教务课表同步' });
+    const item = { ...t };
+    if (new_title) item.title = String(new_title);
+    if (detail !== undefined) item.detail = String(detail || '');
+    if (dueTs !== undefined) item.due = dueTs;
+    if (remind !== undefined) item.remind = !!remind;
+    if (!item.due) item.remind = false;
+    if (!persistItem(todos, t, item)) return saveError();
     renderSchedule();
-    return JSON.stringify({ ok: true, todo: todoBrief(t) });
+    return JSON.stringify({ ok: true, todo: todoBrief(item) });
   },
   async complete_todo({ id, title }) {
-    const todos = getTodos();
-    const t = id != null ? todos.find((x) => x.id === id) : findByTitle(todos.filter((x) => !x.done), title);
-    if (!t) return JSON.stringify({ ok: false, error: '未找到该事项' });
-    setDone(t, true);
-    t.unfinishedMarked = false;
-    await cancelNotification(t);
-    saveTodos(todos);
-    renderSchedule();
-    return JSON.stringify({ ok: true, title: t.title });
+    return changeChatBucket(id, title, 'done');
   },
   async reopen_todo({ id, title }) {
-    const todos = getTodos();
-    const t = id != null ? todos.find((x) => x.id === id) : findByTitle(todos.filter((x) => x.done), title);
-    if (!t) return JSON.stringify({ ok: false, error: '未找到该已完成事项' });
-    setDone(t, false);
-    t.unfinishedMarked = true;
-    if (t.remind && t.due && t.due > Date.now()) t.notifyId = await scheduleNotification(t);
-    saveTodos(todos);
-    renderSchedule();
-    return JSON.stringify({ ok: true, title: t.title });
+    return changeChatBucket(id, title, 'unfinished');
   },
   async delete_todo({ id, title }) {
     const todos = getTodos();
-    const t = id != null ? todos.find((x) => x.id === id) : findByTitle(todos, title);
+    const t = id != null ? todos.find(x => x.id === id) : findByTitle(todos, title);
     if (!t) return JSON.stringify({ ok: false, error: '未找到该事项' });
-    await cancelNotification(t);
-    saveTodos(todos.filter((x) => x.id !== t.id));
-    renderSchedule();
+    if (!removeItems(todos, [t])) return saveError();
     return JSON.stringify({ ok: true, deleted: t.title });
   },
   async clear_completed() {
     const todos = getTodos();
-    const done = todos.filter((t) => t.done);
-    for (const t of done) await cancelNotification(t);
-    saveTodos(todos.filter((t) => !t.done));
-    renderSchedule();
+    const done = displayTodos(todos).filter(t => t.done);
+    if (done.length && !removeItems(todos, done)) return saveError();
     return JSON.stringify({ ok: true, removed: done.length });
   },
   async set_today_bar({ enabled }) {
@@ -2051,7 +1306,7 @@ const CHAT_ACTIONS = {
       ok: true, count: list.length,
       term: cs.getTermInfo ? cs.getTermInfo() : null,
       courses: list,
-      note: list.length ? undefined : '尚未同步课表：请到「课程表」页点右上角「同步」并在窗口内登录教务系统'
+      note: list.length ? undefined : '尚未同步课表：请到「课程表」页点「同步课表」并在窗口内登录教务系统'
     });
   },
   async get_week_plan({ weekNo }) {
@@ -2180,7 +1435,7 @@ function chatSystemPrompt() {
       ctx = `\n课表状态：已同步课程 ${st.courseCount} 门（${st.lastSyncText}）；当前为第 ${t.currentWeek} 教学周；` +
         `今天 ${t.today} 自然星期是${t.todayNaturalWeekday}，实际按${t.todayEffectiveWeekday}的课表上课` +
         (t.todayIsHoliday ? '（今天放假）' : (t.todayIsAdjusted ? '（调课）' : '')) +
-        (st.courseCount ? '' : '；尚未同步课表，若用户问课表请提示他到「课程表」页点右上角「同步」');
+        (st.courseCount ? '' : '；尚未同步课表，若用户问课表请提示他到「课程表」页点「同步课表」');
     }
   } catch (e) {}
   return `你是「日程助手」App 内置的日程助手。你对本 App 的数据拥有完整读写权限：
@@ -2204,10 +1459,18 @@ function renderChat() {
   const h = chatHistory();
   box.innerHTML = '';
   if (!h.length) {
-    const tip = document.createElement('div');
-    tip.className = 'msg ai';
-    tip.textContent = '你好！我是内置日程助手，可以直接帮你添加、修改、完成、删除日程。试试：\n· 明天下午3点提醒我交作业\n· 这周六有什么安排？\n· 把买牛奶改成周五晚上\n· 清空所有已完成事项';
-    box.appendChild(tip);
+    const start = document.createElement('div');
+    start.className = 'chat-start';
+    start.innerHTML = '<span class="illustration">' + icon('stars') + '</span>' +
+      '<h2>想安排点什么？</h2><p>可以查课表，也可以直接调整日程。</p>';
+    for (const text of ['今天还有哪些安排？', '下周一有什么课？', '明天下午 3 点提醒我交作业']) {
+      const b = document.createElement('button');
+      b.className = 'suggestion';
+      b.innerHTML = text + icon('forward');
+      b.onclick = () => { $('chatInput').value = text; $('chatInput').focus(); };
+      start.appendChild(b);
+    }
+    box.appendChild(start);
     return;
   }
   for (const m of h) {
@@ -2216,7 +1479,7 @@ function renderChat() {
     } else if (m.role === 'assistant') {
       if (Array.isArray(m.tool_calls)) {
         for (const tc of m.tool_calls) {
-          box.appendChild(mkMsg('action', '🔧 ' + (CHAT_TOOL_LABELS[tc.function.name] || tc.function.name)));
+          box.appendChild(mkMsg('action', '正在执行 · ' + (CHAT_TOOL_LABELS[tc.function.name] || tc.function.name)));
         }
       }
       if (m.content) {
@@ -2230,6 +1493,11 @@ function renderChat() {
         else box.appendChild(mkMsg('action result-ok', '✔ 已执行'));
       } catch (e) { /* 忽略无法解析的工具结果 */ }
     }
+  }
+  if (chatBusy) {
+    const busy = mkMsg('action', '正在处理…');
+    busy.insertAdjacentHTML('afterbegin', '<span class="spinner"></span>');
+    box.appendChild(busy);
   }
   box.scrollTop = box.scrollHeight;
 }
@@ -2246,14 +1514,14 @@ async function chatSend() {
   const text = input.value.trim();
   if (!text || chatBusy) return;
   const p = activeAI();
-  if (p.requiresKey && !p.apiKey) { toast('请先到「设置 → AI 配置」填写 API Key'); showPage('page-settings'); return; }
+  if (p.requiresKey && !p.apiKey) { promptAISettings(); return; }
   input.value = '';
   const h0 = chatHistory();
   h0.push({ role: 'user', content: text });
   setChatHistory(h0);
-  renderChat();
   chatBusy = true;
-  $('btnChatSend').disabled = true;
+  renderChat();
+  $('btnChatSend').disabled = $('btnChatClear').disabled = true;
   try {
     for (let round = 0; round < 6; round++) {
       const msgs = [{ role: 'system', content: chatSystemPrompt() }, ...sanitizeChatHistory(chatHistory())];
@@ -2293,7 +1561,7 @@ async function chatSend() {
     setChatHistory(h);
   } finally {
     chatBusy = false;
-    $('btnChatSend').disabled = false;
+    $('btnChatSend').disabled = $('btnChatClear').disabled = false;
     renderChat();
   }
 }
@@ -2313,114 +1581,31 @@ function sanitizeChatHistory(list) {
 }
 
 $('btnChatSend').onclick = chatSend;
-$('chatInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') chatSend(); });
+$('chatInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) chatSend(); });
 $('btnChatClear').onclick = () => {
+  if (chatHistory().length && !confirm('开始新对话会清除当前聊天记录，继续吗？')) return;
   store.set('chatHistory', []);
   renderChat();
   toast('已开始新对话');
 };
 
-/* ============ 详情面板 ============ */
-let detailId = null;
-let editParsedIndex = null;
-
-function setRemindHint(hasDue, remind, isParsed) {
-  const el = $('dRemindHint');
-  if (!el) return;
-  if (!hasDue) { el.textContent = '未设提醒'; return; }
-  if (isParsed) { el.textContent = '保存解析结果后，会按此时间设置提醒（准点 + 提前 1 小时）'; return; }
-  el.textContent = remind ? '已设提醒：准点 + 提前 1 小时' : '已设时间，但提醒未开启';
-}
-
-function setDetailMode(mode) {
-  const parsed = mode === 'parsed';
-  $('detailTitle').textContent = parsed ? '编辑解析项' : '详情';
-  $('dSave').textContent = '保存修改';
-  $('dToggleDone').hidden = true;
-  const dbg = $('dBucketGroup'); if (dbg) dbg.hidden = parsed;
-  $('dDelete').parentElement.hidden = parsed;
-  const sg = $('dSrcGroup');
-  if (sg) sg.hidden = true;
-}
-
-function fmtDueStr(ts) {
-  const d = new Date(ts);
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-
-function openParsedEdit(idx) {
-  const t = lastParsed && lastParsed[idx];
-  if (!t) return;
-  editParsedIndex = idx;
-  detailId = null;
-  setDetailMode('parsed');
-  $('dTitle').value = t.title || '';
-  $('dDetail').value = t.detail || '';
-  $('dDue').value = tsToLocalInput(parseDue(t.due));
-  $('dCreated').textContent = '解析结果（未保存）';
-  setRemindHint(!!t.due, !!t.remind, true);
-  $('detailMask').hidden = false;
-}
-
-function tsToLocalInput(ts) {
-  if (!ts) return '';
-  const d = new Date(ts);
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-function localInputToTs(s) {
-  if (!s) return null;
-  const m = String(s).match(/(\d{4})-(\d{1,2})-(\d{1,2})T(\d{1,2}):(\d{2})/);
-  if (!m) return null;
-  const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
-  return isNaN(d.getTime()) ? null : d.getTime();
-}
-
-function openDetail(id) {
-  const t = getTodos().find((x) => x.id === id);
-  if (!t) return;
-  if (!$('detailMask').hidden && detailId === id) return;
-  editParsedIndex = null;
-  setDetailMode('todo');
-  detailId = id;
-  $('dTitle').value = t.title;
-  $('dDetail').value = t.detail || '';
-  $('dDue').value = tsToLocalInput(t.due);
-  $('dCreated').textContent = fmtDate(t.createdAt);
-  $('dToggleDone').textContent = t.done ? '标记为未完成' : '标记完成';
-  $('dToggleDone').className = t.done ? 'btn-primary' : 'btn-ghost';
-  refreshDetailBucketSeg(t);
-  setRemindHint(!!t.due, !!t.remind, false);
-  /* v1.8.7：有原始来源（粘贴的文字 / 图片 / 文件）时显示查看入口 */
-  const sg = $('dSrcGroup');
-  if (sg) sg.hidden = !(Array.isArray(t.srcs) && t.srcs.length);
-  $('detailMask').hidden = false;
-}
-function closeDetail() {
-  $('detailMask').hidden = true;
-  detailId = null;
-  editParsedIndex = null;
-  setDetailMode('todo');
-}
-
 /* ============ 原始来源查看（v1.8.7） ============ */
 function openSourceViewer() {
-  if (detailId == null) return;
-  const t = getTodos().find((x) => x.id === detailId);
+  if (editor?.id == null) return;
+  const t = getTodos().find((x) => x.id === editor.id);
   const srcs = t && Array.isArray(t.srcs) ? t.srcs : [];
   const body = $('srcBody');
   if (!body) return;
   if (!srcs.length) { toast('这一项没有保存原始来源'); return; }
   body.innerHTML = srcs.map((s) => {
-    const title = s.kind === 'image' ? '🖼️ ' + escapeHtml(s.name || '图片')
-      : s.kind === 'file' ? '📄 ' + escapeHtml(s.name || '文件')
-      : '📝 ' + escapeHtml(s.name || '粘贴的文字');
+    const title = s.kind === 'image' ? icon('image') + escapeHtml(s.name || '图片')
+      : s.kind === 'file' ? icon('file') + escapeHtml(s.name || '文件')
+      : icon('edit') + escapeHtml(s.name || '粘贴的文字');
     let content = '';
     if (s.kind === 'image') {
       content = s.tooLarge
         ? '<p class="src-note">原图过大，未随日程保存（仅保留 AI 解析结果）。</p>'
-        : '<img class="src-img" src="' + s.dataUrl + '" alt="原图">';
+        : '<img class="src-img" src="' + escapeHtml(s.dataUrl) + '" alt="原图">';
     } else {
       const txt = String(s.text || '');
       content = '<pre class="src-text">' + escapeHtml(txt.slice(0, 20000)) +
@@ -2428,16 +1613,13 @@ function openSourceViewer() {
     }
     return '<div class="src-item"><div class="src-title">' + title + '</div>' + content + '</div>';
   }).join('');
-  $('srcMask').hidden = false;
+  showSheet('srcMask');
 }
-function closeSourceViewer() { $('srcMask').hidden = true; }
+function closeSourceViewer() { hideSheet('srcMask'); }
 
 $('dSrcView').onclick = openSourceViewer;
 $('srcClose').onclick = closeSourceViewer;
 $('srcMask').addEventListener('click', (e) => { if (e.target === $('srcMask')) closeSourceViewer(); });
-
-$('detailClose').onclick = closeDetail;
-$('detailMask').addEventListener('click', (e) => { if (e.target === $('detailMask')) closeDetail(); });
 
 /* v1.9.12：一键复制标题和备注，避免用户用「全选」去选整页 */
 $('dCopy').onclick = () => {
@@ -2463,83 +1645,6 @@ $('dCopy').onclick = () => {
   toast(ok ? '已复制标题和备注' : '复制失败');
 };
 
-$('dSave').onclick = async () => {
-  if (editParsedIndex != null) {
-    const t = lastParsed && lastParsed[editParsedIndex];
-    if (!t) return closeDetail();
-    const title = $('dTitle').value.trim();
-    if (!title) { toast('标题不能为空'); return; }
-    const dueTs = localInputToTs($('dDue').value);
-    t.title = title;
-    t.detail = $('dDetail').value.trim();
-    t.due = dueTs ? fmtDueStr(dueTs) : null;
-    t.remind = !!dueTs;
-    closeDetail();
-    renderParseResult(lastParsed);
-    toast('已更新解析结果');
-    return;
-  }
-  if (detailId == null) return;
-  const todos = getTodos();
-  const t = todos.find((x) => x.id === detailId);
-  if (!t) return closeDetail();
-  const title = $('dTitle').value.trim();
-  if (!title) { toast('标题不能为空'); return; }
-  const newDue = localInputToTs($('dDue').value);
-  t.title = title;
-  t.detail = $('dDetail').value.trim();
-  if (newDue !== t.due) {
-    await cancelNotification(t);
-    t.due = newDue;
-    t.remind = !!newDue;
-    t.notifyId = newDue ? await scheduleNotification(t) : null;
-  }
-  saveTodos(todos);
-  closeDetail();
-  renderSchedule();
-  toast('已保存');
-};
-
-function refreshDetailBucketSeg(t) {
-  const cur = todoBucketOf(t);
-  document.querySelectorAll('#dBucketSeg .seg-btn').forEach((b) => b.classList.toggle('cur', b.dataset.b === cur));
-}
-document.querySelectorAll('#dBucketSeg .seg-btn').forEach((b) => {
-  b.addEventListener('click', async () => {
-    if (detailId == null) return;
-    const target = getTodos().find((x) => x.id === detailId);
-    if (!target) return;
-    const bb = b.dataset.b;
-    const r = await applyTodoBucket(target, bb);
-    refreshDetailBucketSeg(r);
-    toast(bb === 'done' ? '已移到「已完成」' : bb === 'unfinished' ? '已移到「未完成」' : '已移回「未开始」');
-  });
-});
-
-$('dToggleDone').onclick = async () => {
-  if (detailId == null) return;
-  const todos = getTodos();
-  const t = todos.find((x) => x.id === detailId);
-  if (!t) return closeDetail();
-  const next = !t.done;
-  await applyTodoBucket(t, next ? 'done' : 'unfinished');
-  closeDetail();
-  toast(next ? '已移到「已完成」' : '已移到「未完成」');
-};
-
-$('dDelete').onclick = async () => {
-  if (detailId == null) return;
-  if (!confirm('确定删除这一项吗？')) return;
-  const todos = getTodos();
-  const t = todos.find((x) => x.id === detailId);
-  if (t) await cancelNotification(t);
-  saveTodos(todos.filter((x) => x.id !== detailId));
-  closeDetail();
-  renderSchedule();
-  toast('已删除');
-};
-
-/* v1.9.11：Android 返回键优先关闭弹层/子页，根页面再退出 */
 function capacitorApp() {
   try {
     if (window.__cap && window.__cap.App) return window.__cap.App;
@@ -2549,385 +1654,14 @@ function capacitorApp() {
   } catch (e) {}
   return null;
 }
-try {
-  const capApp = capacitorApp();
-  if (capApp && capApp.addListener && capApp.exitApp) {
-    capApp.addListener('backButton', () => {
-      if ($('srcMask') && !$('srcMask').hidden) { closeSourceViewer(); return; }
-      if ($('detailMask') && !$('detailMask').hidden) { closeDetail(); return; }
-      if ($('settingsSub') && !$('settingsSub').hidden) { closeSettingsSub(); return; }
-      capApp.exitApp();
-    });
-  }
-} catch (e) {}
-
-/* ============ v1.9.26 顶栏/底栏液态玻璃折射 ============
-   思路来自 rdev/liquid-glass-react（6543★）：捕获层 backdrop-filter 抓实时背景，
-   再对捕获层应用 SVG feDisplacementMap 做贴边透镜位移，背景始终跟着滚动/视频变化。 */
-const GlassFX = (() => {
-  const NS = 'http://www.w3.org/2000/svg';
-  const HDR_ID = 'lgHeaderF', TAB_ID = 'lgTabF';
-  let defs = null, headKey = '', tabKey = '', raf = 0;
-
-  function smoothstep(t) {
-    t = Math.max(0, Math.min(1, t));
-    return t * t * (3 - 2 * t);
-  }
-  function sdf(x, y, w, h, r) {
-    const hx = w / 2 - r, hy = h / 2 - r;
-    const qx = Math.abs(x - w / 2) - hx, qy = Math.abs(y - h / 2) - hy;
-    const ax = Math.max(qx, 0), ay = Math.max(qy, 0);
-    return Math.sqrt(ax * ax + ay * ay) + Math.min(Math.max(qx, qy), 0) - r;
-  }
-  /* 位移图：边缘处把采样点向中心收，形成放大+压缩的透镜边缘；中心保持中性 */
-  function buildMap(w, h, radius, band, bottomOnly, shift) {
-    const cv = document.createElement('canvas');
-    cv.width = w; cv.height = h;
-    const ctx = cv.getContext('2d');
-    const img = ctx.createImageData(w, h);
-    const xs = new Float32Array(w * h), ys = new Float32Array(w * h);
-    let maxAbs = 1e-6;
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const i = y * w + x;
-        const d = bottomOnly ? (h - y - 0.5) : -sdf(x + 0.5, y + 0.5, w, h, radius);
-        const t = smoothstep(1 - d / band);
-        const dx = (w / 2 - (x + 0.5)) * t;
-        const dy = (h / 2 - (y + 0.5)) * t;
-        xs[i] = dx; ys[i] = dy;
-        const a = Math.max(Math.abs(dx), Math.abs(dy));
-        if (a > maxAbs) maxAbs = a;
-      }
-    }
-    for (let i = 0; i < w * h; i++) {
-      const k = i * 4;
-      img.data[k] = Math.round(128 + xs[i] / maxAbs * 127);
-      img.data[k + 1] = Math.round(128 + ys[i] / maxAbs * 127);
-      img.data[k + 2] = img.data[k + 1];
-      img.data[k + 3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-    return { url: cv.toDataURL('image/png'), shift, w, h };
-  }
-  /* B0（shuding/liquid-glass）位移图：底栏固定 scale 25，和模拟器里选的一致 */
-  function buildShuMap(w, h, factor) {
-    const shuSDF = (x, y, hw, hh, r) => {
-      const qx = Math.abs(x) - hw + r, qy = Math.abs(y) - hh + r;
-      const ax = Math.max(qx, 0), ay = Math.max(qy, 0);
-      return Math.min(Math.max(qx, qy), 0) + Math.sqrt(ax * ax + ay * ay) - r;
-    };
-    const cv = document.createElement('canvas');
-    cv.width = w; cv.height = h;
-    const ctx = cv.getContext('2d');
-    const img = ctx.createImageData(w, h);
-    const raw = new Float32Array(w * h * 2);
-    let maxAbs = 1e-6, k = 0;
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const ix = x / w - 0.5, iy = y / h - 0.5;
-        const d = shuSDF(ix, iy, 0.3, 0.2, 0.6);
-        const disp = smoothstep((0.95 - d) / 0.8);
-        const scaled = smoothstep(disp);
-        const dx = (ix * scaled + 0.5) * w - x;
-        const dy = (iy * scaled + 0.5) * h - y;
-        raw[k++] = dx; raw[k++] = dy;
-        const a = Math.max(Math.abs(dx), Math.abs(dy));
-        if (a > maxAbs) maxAbs = a;
-      }
-    }
-    const half = maxAbs * 0.5;
-    for (let j = 0, m = 0; j < w * h; j++) {
-      const r = raw[m++] / half + 0.5;
-      const g = raw[m++] / half + 0.5;
-      const p = j * 4;
-      img.data[p] = Math.round(r * 255);
-      img.data[p + 1] = Math.round(g * 255);
-      img.data[p + 2] = 0;
-      img.data[p + 3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-    factor = factor || 0.48;
-    return { url: cv.toDataURL('image/png'), shift: half * factor / 2, w, h };
-  }
-  function ensureDefs() {
-    if (defs) return defs;
-    const svg = document.createElementNS(NS, 'svg');
-    svg.id = 'lgDefs';
-    svg.setAttribute('aria-hidden', 'true');
-    svg.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
-    svg.innerHTML =
-      '<filter id="' + HDR_ID + '" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">' +
-        '<feImage x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="M"/>' +
-        '<feDisplacementMap in="SourceGraphic" in2="M" xChannelSelector="R" yChannelSelector="G"/>' +
-      '</filter>' +
-      '<filter id="' + TAB_ID + '" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">' +
-        '<feImage x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="M"/>' +
-        '<feDisplacementMap in="SourceGraphic" in2="M" xChannelSelector="R" yChannelSelector="G"/>' +
-      '</filter>';
-    document.body.appendChild(svg);
-    defs = svg;
-    return svg;
-  }
-  function setFilter(id, map) {
-    const f = defs.querySelector('#' + id);
-    const fe = f.querySelector('feImage');
-    fe.setAttribute('href', map.url);
-    /* 关键：feImage 必须按位移图的真实像素尺寸绘制；用 100% 会被拉伸，
-       导致折射糊成一片、和模拟器对不上 */
-    fe.setAttribute('x', '0');
-    fe.setAttribute('y', '0');
-    fe.setAttribute('width', map.w);
-    fe.setAttribute('height', map.h);
-    fe.setAttribute('preserveAspectRatio', 'none');
-    f.querySelector('feDisplacementMap').setAttribute('scale', map.shift * 2);
-  }
-  /* v1.9.28 日程/课程日期胶囊：更轻的折射，直接作用在胶囊自身的 backdrop-filter 上 */
-  const chipCache = new Map();
-  let chipSeq = 0, chipRaf = 0;
-  function removeChipGlass(el) {
-    if (!el.style.backdropFilter) return;
-    el.style.backdropFilter = '';
-    el.style.webkitBackdropFilter = '';
-    el.style.boxShadow = '';
-  }
-  function addLensFilter(id) {
-    const f = document.createElementNS(NS, 'filter');
-    f.setAttribute('id', id);
-    f.setAttribute('x', '0'); f.setAttribute('y', '0');
-    f.setAttribute('width', '100%'); f.setAttribute('height', '100%');
-    f.setAttribute('color-interpolation-filters', 'sRGB');
-    const fe = document.createElementNS(NS, 'feImage');
-    fe.setAttribute('x', '0'); fe.setAttribute('y', '0');
-    fe.setAttribute('width', '100%'); fe.setAttribute('height', '100%');
-    fe.setAttribute('preserveAspectRatio', 'none');
-    fe.setAttribute('result', 'M');
-    const dm = document.createElementNS(NS, 'feDisplacementMap');
-    dm.setAttribute('in', 'SourceGraphic');
-    dm.setAttribute('in2', 'M');
-    dm.setAttribute('xChannelSelector', 'R');
-    dm.setAttribute('yChannelSelector', 'G');
-    f.appendChild(fe); f.appendChild(dm);
-    defs.appendChild(f);
-  }
-  function refreshChips() {
-    const on = document.body.dataset.bg === 'image' || document.body.dataset.bg === 'video';
-    document.querySelectorAll('.date-head, .course-date-head').forEach((el) => {
-      if (!on) { removeChipGlass(el); return; }
-      const r = el.getBoundingClientRect();
-      if (r.width < 12 || r.height < 12) return;
-      const w = Math.round(r.width), h = Math.round(r.height);
-      const key = w + 'x' + h;
-      let id = chipCache.get(key);
-      if (!id) {
-        id = 'lgChip' + (++chipSeq);
-        addLensFilter(id);
-        setFilter(id, buildShuMap(w, h));
-        chipCache.set(key, id);
-      }
-      el.style.boxShadow = 'inset 0 1px 1px rgba(255,255,255,.45)';
-      el.style.backdropFilter = 'url(#' + id + ') blur(0.25px) contrast(1.2) brightness(1.05) saturate(1.1)';
-      el.style.webkitBackdropFilter = el.style.backdropFilter;
-    });
-  }
-  /* v1.9.32 每条日程卡片：与导航栏同源的实时折射（只对视口内的卡片启用） */
-  const cardCache = new Map();
-  let cardIO = null;
-  function removeCardGlass(el) {
-    if (!el.style.backdropFilter) return;
-    el.style.backdropFilter = '';
-    el.style.webkitBackdropFilter = '';
-  }
-  function applyCardGlass(el) {
-    if (!el.isConnected) return;
-    const r = el.getBoundingClientRect();
-    if (r.width < 20 || r.height < 20) return;
-    const w = Math.round(r.width), h = Math.round(r.height);
-    const key = w + 'x' + h;
-    let id = cardCache.get(key);
-    if (!id) {
-      id = 'lgCard' + (++chipSeq);
-      addLensFilter(id);
-      setFilter(id, buildMap(w, h, 28, 10, false, 6));
-      cardCache.set(key, id);
-    }
-    el.style.backdropFilter = 'url(#' + id + ') saturate(175%) brightness(1.12)';
-    el.style.webkitBackdropFilter = el.style.backdropFilter;
-  }
-  function refreshCards() {
-    if (cardIO) { cardIO.disconnect(); cardIO = null; }
-    const cards = document.querySelectorAll('#scheduleList .card-item, #unschedBlock .card-item, #doneBlock .card-item, #unfinishedList .card-item');
-    const on = document.body.dataset.bg === 'image' || document.body.dataset.bg === 'video';
-    if (!on) { cards.forEach(removeCardGlass); return; }
-    cardIO = new IntersectionObserver((entries) => {
-      entries.forEach((en) => {
-        if (en.isIntersecting) applyCardGlass(en.target);
-        else removeCardGlass(en.target);
-      });
-    }, { rootMargin: '60px 0px' });
-    cards.forEach((el) => cardIO.observe(el));
-  }
-  /* v1.9.38 其他页面的液态玻璃面板（解析结果卡/上传区、设置分组/子页面板） */
-  const surfaceCache = new Map();
-  let surfaceIO = null, surfaceRO = null;
-  const SURFACE_SEL = '.result-card, .attach-item, .btn-icon, .set-menu, #settingsSub .sheet';
-  function surfaceParams(el) {
-    if (el.closest('#settingsSub')) return { band: 16, shift: 8, blur: 18, radius: 0 };
-    if (el.classList.contains('btn-icon') || el.classList.contains('attach-item')) return { band: 6, shift: 3, blur: 3, radius: 12 };
-    return { band: 12, shift: 6, blur: 3, radius: 16 };
-  }
-  function removeSurface(el) {
-    if (!el.style.backdropFilter) return;
-    el.style.backdropFilter = '';
-    el.style.webkitBackdropFilter = '';
-  }
-  function applySurface(el) {
-    if (!el.isConnected || el.closest('[hidden]')) { removeSurface(el); return; }
-    const r = el.getBoundingClientRect();
-    if (r.width < 12 || r.height < 12) return;
-    const p = surfaceParams(el);
-    const w = Math.round(r.width), h = Math.round(r.height);
-    const key = w + 'x' + h + ':' + p.band + ':' + p.shift;
-    let id = surfaceCache.get(key);
-    if (!id) {
-      id = 'lgSurf' + (++chipSeq);
-      addLensFilter(id);
-      setFilter(id, buildShuMap(w, h));
-      surfaceCache.set(key, id);
-    }
-    const chain = el.closest('#settingsSub')
-      ? 'url(#' + id + ') blur(18px) contrast(1.2) brightness(1.05) saturate(1.1)'
-      : 'url(#' + id + ') blur(0.25px) contrast(1.2) brightness(1.05) saturate(1.1)';
-    el.style.backdropFilter = chain;
-    el.style.webkitBackdropFilter = chain;
-  }
-  function refreshSurfaces() {
-    if (surfaceIO) { surfaceIO.disconnect(); surfaceIO = null; }
-    if (surfaceRO) { surfaceRO.disconnect(); surfaceRO = null; }
-    const els = document.querySelectorAll(SURFACE_SEL);
-    const on = document.body.dataset.bg === 'image' || document.body.dataset.bg === 'video';
-    if (!on) { els.forEach(removeSurface); return; }
-    surfaceIO = new IntersectionObserver((entries) => {
-      entries.forEach((en) => { if (en.isIntersecting) applySurface(en.target); else removeSurface(en.target); });
-    }, { rootMargin: '80px 0px' });
-    surfaceRO = new ResizeObserver((entries) => {
-      entries.forEach((en) => { if (!en.target.closest('[hidden]')) applySurface(en.target); });
-    });
-    els.forEach((el) => { surfaceIO.observe(el); surfaceRO.observe(el); });
-  }
-  function applyWarp(el, filterId) {
-    let w = el.querySelector(':scope > .lg-warp');
-    if (!w) {
-      el.style.background = 'transparent';
-      el.style.backdropFilter = 'none';
-      el.style.webkitBackdropFilter = 'none';
-      w = document.createElement('span');
-      w.className = 'lg-warp';
-      w.setAttribute('aria-hidden', 'true');
-      el.insertBefore(w, el.firstChild);
-    }
-    if (!el.querySelector(':scope > .lg-tint')) {
-      const tint = document.createElement('span');
-      tint.className = 'lg-tint';
-      tint.setAttribute('aria-hidden', 'true');
-      el.insertBefore(tint, w.nextSibling);
-    }
-    const url = 'url(#' + filterId + ')';
-    if (w.style.filter !== url) {
-      w.style.filter = url;
-      w.style.webkitFilter = url;
-    }
-  }
-  function refreshHeader() {
-    const h = document.querySelector('.page.active .header');
-    if (!h) return;
-    const r = h.getBoundingClientRect();
-    if (r.width < 8 || r.height < 8) return;
-    const w = Math.round(r.width), ht = Math.round(r.height);
-    const key = w + 'x' + ht;
-    if (key !== headKey) {
-      headKey = key;
-      setFilter(HDR_ID, buildMap(w, ht, 0, 14, true, 7));
-    }
-    applyWarp(h, HDR_ID);
-    /* 顶栏用 A0：SDF 向心位移 + 不模糊 + 原来的渐变染色/高光 */
-    const hw = h.querySelector(':scope > .lg-warp');
-    const htint = h.querySelector(':scope > .lg-tint');
-    if (hw) {
-      hw.style.backdropFilter = 'saturate(175%) brightness(1.12)';
-      hw.style.webkitBackdropFilter = 'saturate(175%) brightness(1.12)';
-    }
-    if (htint) {
-      htint.style.background = '';
-      htint.style.boxShadow = '';
-    }
-  }
-  function refreshTab() {
-    const t = document.querySelector('.tabbar');
-    if (!t) return;
-    const r = t.getBoundingClientRect();
-    if (r.width < 8 || r.height < 8) return;
-    const w = Math.round(r.width), ht = Math.round(r.height);
-    const key = w + 'x' + ht;
-    if (key !== tabKey) {
-      tabKey = key;
-      setFilter(TAB_ID, buildShuMap(w, ht));
-    }
-    applyWarp(t, TAB_ID);
-    /* B0：折射直接走 backdrop-filter，浅色底 + 底部内阴影，无模糊 */
-    const warp = t.querySelector(':scope > .lg-warp');
-    const tint = t.querySelector(':scope > .lg-tint');
-    if (warp) {
-      warp.style.filter = 'none';
-      warp.style.webkitFilter = 'none';
-      warp.style.backdropFilter = 'url(#' + TAB_ID + ') blur(0.25px) contrast(1.2) brightness(1.05) saturate(1.1)';
-      warp.style.webkitBackdropFilter = warp.style.backdropFilter;
-    }
-    if (tint) {
-      tint.style.background = 'rgba(255,255,255,.08)';
-      tint.style.boxShadow = 'inset 0 -10px 25px rgba(0,0,0,.15)';
-    }
-  }
-  function refreshAll() { refreshHeader(); refreshTab(); refreshChips(); refreshCards(); refreshSurfaces(); }
-  function schedule() {
-    if (raf) return;
-    raf = requestAnimationFrame(() => { raf = 0; refreshAll(); });
-  }
-  function init() {
-    ensureDefs();
-    refreshAll();
-    window.addEventListener('resize', schedule);
-    window.addEventListener('orientationchange', () => setTimeout(refreshAll, 300));
-    if (window.ResizeObserver) {
-      const ro = new ResizeObserver(schedule);
-      const tab = document.querySelector('.tabbar');
-      if (tab) ro.observe(tab);
-      document.querySelectorAll('.header').forEach((h) => ro.observe(h));
-    }
-    const chipObserver = new MutationObserver(() => {
-      if (chipRaf) return;
-      chipRaf = requestAnimationFrame(() => { chipRaf = 0; refreshChips(); refreshCards(); refreshSurfaces(); });
-    });
-    ['scheduleList', 'unschedBlock', 'doneBlock', 'unfinishedList', 'courseScheduleList', 'attachList'].forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) chipObserver.observe(el, { childList: true, subtree: true });
-    });
-    new MutationObserver(schedule).observe(document.body, { attributes: true, attributeFilter: ['data-bg'] });
-    /* 字体/布局稳定后再校准一次尺寸 */
-    setTimeout(refreshAll, 400);
-  }
-  const noop = function () {};
-  return { init: noop, refreshHeader: noop, refreshAll: noop, refreshChips: noop, refreshCards: noop, refreshSurfaces: noop };
-})();
-window.GlassFX = GlassFX;
-
 /* ============ 启动 ============ */
-(async function init() {
+document.addEventListener('DOMContentLoaded', async function init() {
+  bindAndroidBack();
   applyTheme();
-  syncSafeAreas();
+
   purgeOldSources(); /* v1.8.8：完成满 1 天的日程，原始来源自动清理 */
   loadSettingsUI();
-  renderSchedule();
-  GlassFX.init();
+  if (!window.CourseSync) renderSchedule();
   await ensureNotifyPermission();
   await ensureChannels();
   updateTodayBar();
@@ -2941,51 +1675,14 @@ window.GlassFX = GlassFX;
       });
     }
   } catch (e) {}
-  // v1.5.4：硬件返回键接管（详情页→关闭；设置子页→回设置主页；其余标签页→退到后台）
-  try {
-    const AppP = window.Capacitor && window.Capacitor.registerPlugin ? window.Capacitor.registerPlugin('App') : null;
-    if (AppP && AppP.addListener) {
-      AppP.addListener('backButton', () => {
-        // v1.7.0：课程详情弹层优先关闭
-        const cm = $('courseMask');
-        if (cm && !cm.hidden) {
-          try { window.CourseSync.closeCourseDetail(); } catch (e) { cm.hidden = true; }
-          return;
-        }
-        if (!$('srcMask').hidden) { closeSourceViewer(); return; }
-        if (!$('detailMask').hidden) { closeDetail(); return; }
-        if (!$('settingsSub').hidden) { closeSettingsSub(); return; }
-        try {
-          if (typeof AppP.moveTaskToBack === 'function') AppP.moveTaskToBack();
-          else if (typeof AppP.minimizeApp === 'function') AppP.minimizeApp();
-          else if (typeof AppP.exitApp === 'function') AppP.exitApp();
-        } catch (e) {}
-      });
-    }
-  } catch (e) {}
   // 回到前台时刷新常驻通知（被系统清理后自动恢复）
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
       purgeOldSources(); /* v1.8.8：每次回到前台检查一次来源清理 */
       refreshTodayBar();
-      /* v1.8.14：回到前台先取回后台同步结果，再对账课程日程（课表临时调整也能生效） */
-      try {
-        if (window.CourseSync && window.CourseSync.pullNativeState) {
-          window.CourseSync.pullNativeState().then(function () {
-            try { window.CourseSync.rollSessions(); } catch (e) {}
-            try { renderSchedule(); } catch (e) {}
-            try { refreshTodayBar(); } catch (e) {}
-          });
-        } else if (window.CourseSync && window.CourseSync.rollSessions) {
-          window.CourseSync.rollSessions();
-        }
-      } catch (e) {}
-      /* v1.7.0：滚动续排课程提醒（窗口=当天+3天，由每日自动同步滚动续排；打开 App 也会补排） */
-      try {
-        if (window.CourseSync && window.CourseSync.getSettings().enabled && window.CourseSync.getList().length) {
-          window.CourseSync.scheduleCourseNotifications();
-        }
-      } catch (e) {}
+      // 和后台同步共用先取回、再对账、最后推送提醒的顺序，保留当前正在看的周次。
+      if (window.CourseSync) window.CourseSync.syncFromNative(true).catch(() => renderSchedule());
+      else renderSchedule();
     }
   });
   /* v1.8.13：跨零点自动补新一天的课程日程。
@@ -2994,17 +1691,16 @@ window.GlassFX = GlassFX;
   let lastRollDay = fmtDayKey(Date.now());
   setInterval(() => {
     const today = fmtDayKey(Date.now());
-    if (today === lastRollDay) return;
+    if (today === lastRollDay) {
+      if (!document.hidden && $('page-schedule').classList.contains('active')) refreshTimeLabels();
+      return;
+    }
     lastRollDay = today;
-    try { if (window.CourseSync && window.CourseSync.rollSessions) window.CourseSync.rollSessions(); } catch (e) {}
+    try { window.CourseSync?.dropStaleSessions(); window.CourseSync?.rollSessions(); } catch (e) {}
     try { renderSchedule(); } catch (e) {}
     try { refreshTodayBar(); } catch (e) {}
     try {
       if (window.CourseSync && window.CourseSync.getList().length) window.CourseSync.scheduleCourseNotifications();
     } catch (e) {}
   }, 60000);
-  const firstAI = activeAI();
-  if (firstAI.requiresKey && !firstAI.apiKey) {
-    setTimeout(() => toast('首次使用：请到「设置 → AI 配置」选择提供方并填写 API Key', 3500), 600);
-  }
-})();
+});

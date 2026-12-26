@@ -1,5 +1,9 @@
 # 日程助手 · Schedule Assistant
 
+> **当前版本：`v1.10.2`**（个人日程 + 中国科大教务课表 + AI 解析助手，Capacitor Android 应用）
+> 核心链路：AI 把通知/截图/文件变成日程；教务课表登录后自动直取并展开到日程与提醒；日程按「未开始 / 未完成 / 已完成」三栏管理；可选把手机日程实时同步为电脑本地按天分三块的 Markdown 文件。
+
+
 [![Build APK](https://github.com/juju080112/schedule-assistant/actions/workflows/build-apk.yml/badge.svg)](https://github.com/juju080112/schedule-assistant/actions/workflows/build-apk.yml)
 
 > 一个**本地优先**的 Android 日程应用：AI 把一段通知 / 一张截图 / 一个文件变成日程，并把大学教务系统的课表同步成一条条独立日程，准点提醒。
@@ -26,9 +30,12 @@
 ## 功能
 
 ### ⏰ 日程
-- 待办与课程合并成一条时间线：按天分组、天内按时间排序
-- 卡片交互：左上角圆圈 = 标记完成，右上角 ✕ = 删除（有确认），点卡片看详情；详情页可一键复制标题和备注
-- 「已完成」区常显（按时间排序），支持**一键清理**（连同附件原文一起删）
+- 五个主页采用纯白背景。底部导航和部分按钮保留轻微的玻璃质感。
+- 点右下角 **＋** 新建日程。标题输入后按回车即可保存，也可以补充时间和备注。
+- 待办和课程按日期分组。点放大镜搜索标题和备注，点日历筛选某天或未安排时间的事项。
+- 「未开始」按时间正序排列，过时会标红并保留在原处。「未完成」和「已完成」按时间倒序，各栏分别记住滚动位置。
+- 点右侧圆圈或左右横滑可以完成日程，再次操作会恢复到「未完成」。误操作可点 **撤销**。
+- 点开日程可编辑、切换状态、复制或确认删除。课程的时间和地点随课表同步。已完成列表底部可清理显示的已完成事项及其原始来源。
 - 提醒时机：**开始时准点提醒 + 开始前 1 小时预提醒**
 - **常驻日程栏**：通知栏与锁屏常驻显示当天日程，上课期间显示「正在上课 · 08:00-09:35 高等数学 @二教101」
 
@@ -42,15 +49,26 @@
 - 三类输入可混用；输出严格 JSON（`title` / `detail` / `due` / `remind`）
 - 活动截图会先看报名状态：出现「取消报名 / 已报名 / 报名成功」说明你已报名，生成「参加活动」提醒（用活动开始时间），不会误生成报名截止事项
 - 提示词会注入**当前时间**，因此「明天」「周五」「下周三」都能换算成具体日期
-- 保存前可逐条删除；同一条活动重复解析会**自动合并**成一条，详情取两次的并集
+- 保存前可逐条编辑或移除。同一天的同名事项自动合并并保留各次备注，不同日期的同名事项分别保存。
 - 保存后可在详情里 **查看原文件**（保留当时粘贴的原文 / 上传的图片 / 文件文本）
 - 长按文字时只有日程/结果/聊天/课表内容可选中，UI 按钮和标签不会被「全选」选中
 
+### ☁️ 云盘 Markdown 同步（可选）
+- **方向与链路**：手机为准、电脑只看。手机日程 → 科大云盘「日程同步」资料库（`.md` 文件）→ 电脑上已登录的官方「科大云盘」客户端自动同步到本地文件夹（例如 `D:\日程同步`），无需在电脑装额外软件。
+- **文件组织**：
+  - 有时间的日程按日期生成 `YYYY-MM-DD.md`，文件内固定分「**未开始 / 未完成 / 已完成**」三块（对应 App 三栏；「未开始」块升序、「未完成」「已完成」块降序，空块写「（无）」）。
+  - 无时间的日程统一放进 `未安排时间.md`，同样分这三块。
+  - **不单独生成** `已完成.md` / `未完成.md`；旧版若生成过这两个文件，下次同步会自动从云端清理。
+- **只传变化、不动其它文件**：本地记录内容哈希并结合云端 `mtime`/`size` 只上传真正变化的文件；云端被手改会自动刷回手机版本。只覆盖/删除上述命名规范的 `.md`，用户在文件夹里自建的其它文件一律不碰。
+- **触发时机**：本地修改后约 2 秒防抖自动上传；前台每 15 秒兜底检查；切回 App 前台立即同步。设置 →「云盘同步」页也可手动「立即同步到云盘」。
+- **配置一次即可**：粘贴一次科大云盘 Token（只保存在手机本机 `localStorage`），Token 不写进任何 `.md` 文件、不上传云盘正文。同步内容不含 AI 的 API Key、聊天历史或原始图片附件。
+
+### 📌 关于界面与版本的说明
+当前 `v1.10.x` 版本采用白底日程时间线与轻玻璃底栏界面，已**停用自定义壁纸功能**（固定干净浅色底）。仓库标签 `v1.9.64` 保留了此前的三栏液态玻璃折射尝试版本，可按需对照。
+
 ### 📅 课程表（教务同步）
-- 点课程表页**右上角「同步」** → 弹出教务窗口，**你在窗口里亲手完成统一身份认证** → 自动读取课表
-- **排版对齐「我的科大」(MyUSTC)**：一周从**周日在最左**排到周六（与教务处教学日历一致，日期从左到右递增）；
-  没有左侧时间轴，每张课卡自带**起始时间 / 课程名 / 教师 / 节次 / 地点 / 结束时间**，
-  同一门课恒定一种马卡龙底色 + 同色系描边，可翻周、本周高亮、点课卡看完整信息
+- 首次打开点 **同步课表**，按提示登录学校教务系统。已有课表可点右上角 **同步** 刷新。
+- 周视图从周日排到周六。课块标注开始时间、课程名和地点，点开可看教师、节次、教学周和完整时间。列表按钮可切换到整学期的课程清单。
 - **逐周正确**：按教务返回的周次数据展开（含单双周），不同周次的课不同
 - **遵循官方校历**：调课日与放假日会标注在日期旁（如 `9/20 · 补周五课`、`9/25 · 休`），课程表、日程与提醒三者一致。
   调课日取「**当天教务排的课 ∪ 调课目标星期的课**」的并集（同门同节次去重）：
@@ -58,6 +76,9 @@
   全 App 无校历无调休表，10/10 正确是因为教务返回的那条活动本来就是周六且周次含第 6 周），
   所以两边都收才不会漏——只认调课星期会漏掉教务已挪走的课（2026-10-10 格子空白的真因），
   只认当天又会漏掉教务没挪走的那部分
+- **登录后全自动抓取（v1.10.2 修复）**：学校统一认证登录进入课表页后无需手动点「打印」，脚本自动从总览页或详情页提取学期 ID 与学生课表 ID 并直取官方 JSON 接口（实测约 1~3 秒抓取完成、自动返回 App）。
+- **失败不踢人、重试不失灵**：网络或解析异常时登录窗口保持打开并在底部如实显示原因，可直接点「重新同步」重试或手动进入「我的课表」继续抓取（已清除旧结果缓存与重复定时器导致的「重试无响应」问题）。
+- **登录会话免重复输入**：同步成功时把会话 Cookie 备份到**本机私有存储**，强杀 App、重启手机或覆盖安装新版 APK 后再次同步通常免重新登录；在「清除本地课表数据 / 清空所有数据」时会连同会话备份一并彻底清除。
 - **每节课独立成条**：可单独完成、单独删除；课表临时调整后重新同步会**自动对账**（时间地点变化就地更新、取消的删除、新增的补建）
 - **「全」视图**：周次条最右边的「全」→ 整学期课程清单（按星期分组，显示起止时间/节次/教师/地点/周次区间），再点回到周网格
 - **自定义时间的活动不会漏**：教务把研讨课这类活动返回成「节次 0 + 起止时刻」（实测「“科学与社会”研讨课」= 周一 11:30–13:30、仅第 5 周）。
@@ -72,7 +93,7 @@
 - 对话历史仅存本机（保留最近 60 条），右上角可开新对话
 
 ### ⚙️ 设置
-- **外观**：浅色 / 深色 / 跟随系统；支持自定义背景图片（自动压缩、只存本机）与背景强度调节
+- **云盘同步**：可选开启的科大云盘 Markdown 单向同步（按天分「未开始/未完成/已完成」三块，详见上方「云盘 Markdown 同步」小节）
 - **AI 配置**：API Key、文本模型、图片理解模型、连通性测试（见下节）
 - **课表同步**：隐私说明、已同步课表预览、开关、清除本地课表数据
 - **通知与提醒**：常驻今日日程栏开关
@@ -138,13 +159,16 @@ v1.9.8 起不再绑定智谱，支持**多提供方 + 自定义**。协议支持
 ## 隐私说明
 
 - **没有自建服务器**，不收集、不上传任何遥测；日程、课表、对话历史、API Key 全部只存本机
-- **教务同步为只读接入**：仅请求课表数据，**零写操作**；登录由用户在系统浏览器内核中亲手完成，应用**不读取、不存储**账号、密码、Cookie、Token；登录会话仅保留在本机内核内、仅供自动同步复用，可一键清除
+- **教务同步为只读接入**：仅请求课表数据（GET），**零写操作**；登录由用户在应用内登录窗口亲手输入，应用**不读取、不存储学号和密码**。
+- **会话 Cookie 只存本机私有空间**：为免重复登录与保障每日 06:30 后台自动同步，同步成功后会把教务/统一认证的会话 Cookie 备份到应用私有 `MODE_PRIVATE` 存储（仅存本机、不上传、不进云盘 `.md` 与日志）；「清除本地课表数据 / 清空所有数据」或系统清除应用数据时会一并彻底删除。会话有效性最终以学校服务器为准。
+- **云盘同步边界**：云盘同步只会把日程/课程的文字信息（标题、时间、备注、周次等）写入你自己云盘的「日程同步」资料库 `.md` 文件；云盘 Token 与 AI 的 API Key、聊天历史互不混用，也绝不写进 `.md` 文件。
 - **AI 请求**只发往你在 AI 配置里选择的提供方，使用你自己的 Key；每个提供方的 Key 分开保存在本机
 - 提供「一键清理已完成」与「清空所有数据」
 
 ## 下载与安装
 
-- 到 [Releases](https://github.com/juju080112/schedule-assistant/releases) 下载最新 APK
+- 当前最新版本：**`v1.10.2`**（versionCode 130）
+- 到 [Releases](https://github.com/juju080112/schedule-assistant/releases) 下载最新 APK（`schedule-assistant-v1.10.2.apk` 为正式签名包）
 - 系统要求：**Android 6.0 (API 23) 及以上**
 - 首次安装需允许「安装未知来源应用」
 - **国产 ROM 请务必按「设置 → 使用指南」放行后台**（自启动、允许后台运行、锁定后台卡片），否则提醒与自动同步可能被系统清掉
@@ -183,22 +207,28 @@ cp android/keystore.properties.example android/keystore.properties
 - `tools/ai-provider-test.js`：验证模型提供方预设、旧配置迁移、OpenAI / Anthropic 端点与请求头、图片与工具调用转换、响应解析、usage 解析、额外请求头覆盖等 **24 项**。
 - `tools/todo-utils-test.js`：验证解析结果去重（同标题同日期）、过期判断、日期解析等 **5 项**。
 
+- `tools/cloud-md-test.js`：验证按天三块 Markdown 结构、未完成/已完成块降序、不单独生成汇总文件、无 `window.store` 环境下自动触发上传与增量去重。
+- `tools/course-ustc-script-test.js`：在虚拟 DOM 中验证注入抓取脚本在课表总览页（URL 无数字 ID）、旧详情页 `/info/{id}` 的接口拼取，跳过非数字周次项、不被旧失败缓存卡死重试，以及统一认证登录页不误抓。
+
 ```bash
-node tools/course-logic-test.js
-node tools/ai-provider-test.js
-# 可选：APP_NOW=2026-10-12T09:00:00+08:00 指定模拟的「今天」（默认 2026-09-20 校庆调课日）
+npm ci
+npm test
+npm run test:ui
 ```
 
-两个测试都已接入 CI（`.github/workflows/build-apk.yml`），且跑在 `cap sync` 之前——同步进原生工程的一定是通过自检的代码。
+以上 **5 组**逻辑检查随 `npm test` 运行，CI 会在 `cap sync` 之前逐组执行。可选的界面测试 `npm run test:ui` 通过 Playwright 在临时浏览器中检查手机布局、滑动、撤销、编辑、课表和模拟提醒。使用本机 Chrome、Chromium 或 Edge，需要时用环境变量 `CHROME_PATH` 指定浏览器程序路径。测试数据只存在临时上下文内，测试会阻止外部服务请求。
 
 ## 项目结构
 
 ```
 ├── www/                        # 前端（无框架：原生 HTML/CSS/JS）
 │   ├── index.html              # 五个页面的结构 + 设置子页
-│   ├── css/style.css           # 主题变量（浅色/深色）、布局
+│   ├── css/style.css           # 纯白主题、响应式布局、触摸反馈
 │   └── js/
-│       ├── app.js              # 日程、解析、AI 助手、通知、常驻栏、主题、使用指南
+│       ├── app.js              # 导航、解析、AI 助手、通知、常驻栏、使用指南
+│       ├── schedule.js         # 日程列表、手势、日历筛选、编辑和提醒更新
+│       ├── icons.js            # 本地 SVG 图标
+│       ├── cloud-sync.js       # 单向同步 Markdown 到云盘
 │       ├── ai-providers.js     # 模型提供方预设、协议适配、工具调用/图片转换
 │       ├── todo-utils.js       # 解析结果去重、过期判断、日期解析
 │       └── course.js           # 课表：同步流程、周课表网格、课程日程对账
@@ -212,12 +242,15 @@ node tools/ai-provider-test.js
 │       │   ├── CourseAlarmReceiver.java   # 提醒触发
 │       │   ├── BootReceiver.java          # 开机续排
 │       │   ├── BarService.java            # 常驻通知栏前台服务
-│       │   ├── CoursePlugin.java          # 课表同步桥
+│       │   ├── CoursePlugin.java          # 课表同步桥（含清除会话备份）
+│       │   ├── CourseSessionCookies.java  # 教务会话 Cookie 本机私有持久化备份
+│       │   ├── CloudHttpPlugin.java       # 云盘 HTTPS / multipart 原生网络桥（绕 WebView CORS）
+│       │   ├── AppWindow.java             # 窗口安全区与系统栏适配
 │       │   ├── SystemPlugin.java          # 权限自检与跳转系统设置
 │       │   └── BarPlugin.java             # 常驻栏 / 主题桥
 │       ├── res/xml/network_security_config.xml  # 仅放行本机/模拟器回环 HTTP
 │       └── assets/
-│           ├── course-ustc.js             # 注入教务页的抓取脚本（官方接口直取）
+│           ├── course-ustc.js             # 注入教务页的抓取脚本（总览页/详情页官方接口直取）
 │           └── course-extract.js          # 通用 DOM 解析兜底
 └── .github/workflows/build-apk.yml
 ```
@@ -272,9 +305,11 @@ Schedule Assistant automates the path from "I saw a notice" to "it reminded me o
 ## Features
 
 ### ⏰ Schedule
-- Todos and classes merged into one timeline, grouped by day and sorted by time
-- Card actions: circle at top-left = complete, ✕ at top-right = delete, tap for details
-- Always-visible "Completed" section (time-ordered) with **one-tap cleanup** (including stored attachments)
+- Three switchable top tabs: **Unstarted / Unfinished / Done**. Items stay in **Unstarted** (even overdue, shown in red in place) until you manually mark them; manual actions move them to **Unfinished** or **Done**. **Unstarted** is ascending by time; **Unfinished** and **Done** are descending (undated items newest-created first).
+- Todo and class sessions share the timeline, grouped by date, with lazy batches of 36 rows and per-tab scroll memory.
+- Tap **+** from any main page to add an item. Search titles and notes or filter by date.
+- Tap the circle on the right or swipe in either direction to complete or reopen an item. A short **Undo** prompt follows.
+- Open an item to edit, change status, copy or delete it. The **Completed** list includes a cleanup action.
 - Reminders: **on time, plus 1 hour before**
 - **Persistent today bar** in the notification shade / lock screen, e.g. `In class · 08:00-09:35 Calculus @Room 101`
 
@@ -292,7 +327,10 @@ Schedule Assistant automates the path from "I saw a notice" to "it reminded me o
 - Every item keeps its **original source** (pasted text / uploaded image / file text), viewable from the detail sheet
 
 ### 📅 Timetable (course sync)
-- Tap **Sync** at the top-right of the Timetable page; log in **by hand** inside the opened window
+- Tap **Sync timetable** and sign in through the university login page. Use **Sync** in the top right to refresh an existing timetable.
+- **Fully automatic grab after login (v1.10.2 fix)**: once you reach the course-table page, no manual "Print" click is needed — the injected script extracts semester and table IDs from either the landing URL (`/course-table`) or detail URL (`/info/{id}`) and fetches the official JSON directly (typically 1–3 s, then returns to the app).
+- **Errors never eject you**: on network/parse failure the login window stays open, shows the real reason at the bottom, and **Retry / 重新同步** always starts a clean run.
+- **Password-free re-sync**: session cookies are backed up only in app-private local storage so background sync (06:30 daily), app cold starts after force-stop and APK updates normally skip password login; cleared together with **Clear local course data / Clear all data**.
 - Rendered as a 13-period × 7-day weekly grid with week navigation, today highlight and per-block details
 - **Correct per week**: expanded from the week data returned by the registrar (odd/even weeks included)
 - **Follows the official academic calendar**: make-up and holiday days are labelled next to the date (e.g. `9/20 · 补周五课`, `9/25 · 休`), keeping the grid, schedule and reminders consistent
@@ -304,7 +342,7 @@ Schedule Assistant automates the path from "I saw a notice" to "it reminded me o
 - Chat history stays on-device (last 60 messages)
 
 ### ⚙️ Settings
-- **Appearance**: light / dark / follow system; supports a custom background image (auto-compressed, stored on-device) with adjustable strength
+- **Cloud sync (optional)**: one-way phone → USTC Seafile "日程同步" library → PC folder via the official Seafile desktop client. Each `YYYY-MM-DD.md` contains three fixed sections (**Unstarted / Unfinished / Done**; undated items go to `未安排时间.md` with the same three sections). No standalone `已完成.md`/`未完成.md` are generated (legacy ones are cleaned up automatically). Only managed filenames are ever touched; incremental upload skips unchanged files; Seafile token stays on the phone only.
 - **AI config**, **Timetable**, **Notifications**, **User guide** (permission self-check + per-brand background whitelisting), **Data management**
 
 ## AI configuration
@@ -343,7 +381,8 @@ Built-in presets include Zhipu BigModel, OpenAI, Anthropic Claude, Google Gemini
 ## Privacy
 
 - No backend, no telemetry; todos, timetable, chat history and per-provider API keys live on-device
-- **Course sync is read-only**: GET requests only, zero writes; you log in yourself in the system WebView and the app never reads or stores credentials, cookies or tokens; the session stays in the local WebView and can be cleared with one tap
+- **Course sync is read-only**: GET requests only, zero writes; you type your credentials yourself in the in-app login WebView and the app **never reads or stores your username or password**.
+- **Session cookies on-device only**: to avoid repeated logins, session cookies are backed up in app-private `MODE_PRIVATE` storage (never uploaded, never written to cloud `.md` files or logs) and are permanently deleted when you tap **Clear local course data** or **Clear all data**. Server-side session expiry still applies.
 - **One-tap cleanup** for completed items, plus "Clear all data"
 
 ## Download & build
@@ -362,18 +401,15 @@ Output: `android/app/build/outputs/apk/release/app-release.apk`. The repo ships 
 A GitHub Actions workflow ([`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml)) builds the APK on every push to `main` and attaches it to a Release when a `v*` tag is pushed (if no signing secrets are configured, the artifact is named `-debug-signed` and is **not** attached to the Release).
 
 ### Logic self-test (no device needed)
-The repo ships two Node test harnesses:
+The repo ships five Node test suites run by `npm test`:
 
 - `tools/course-logic-test.js` stubs the DOM/plugins and loads the **real** `www/js/course.js`, asserting 62 cases around the timetable and academic-calendar logic.
-- `tools/ai-provider-test.js` verifies provider presets, legacy migration, OpenAI / Anthropic endpoints and headers, image and tool-call conversion, response parsing and custom headers (22 cases).
+- `tools/ai-provider-test.js` checks provider presets, migration and OpenAI / Anthropic protocol handling.
+- `tools/todo-utils-test.js` checks schedule deduplication, overdue detection and date parsing.
+- `tools/cloud-md-test.js` checks the three-section daily Markdown layout, descending sections and auto-upload triggers.
+- `tools/course-ustc-script-test.js` tests the injected registrar script in a virtual DOM: landing vs `/info/{id}` URLs, non-numeric `.item` skipping, stale-result retry safety and no fetching on SSO login pages.
 
-```bash
-node tools/course-logic-test.js
-node tools/ai-provider-test.js
-node tools/todo-utils-test.js
-```
-
-Both run in CI before `cap sync`.
+Run `npm ci` and `npm test` for all five logic suites. CI runs them before `cap sync`. Run `npm run test:ui` for the optional touch and layout checks. They run in an isolated browser context with mock data and external requests blocked. Use `CHROME_PATH` to specify a local Chrome, Chromium or Edge executable if necessary.
 
 ## Adapting to another university
 

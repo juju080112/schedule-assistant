@@ -443,20 +443,26 @@
     var base = $('csBase'); if (base && !base._dirty) base.value = c.base || DEFAULT_BASE;
     var rn = $('csRepoName'); if (rn && !rn._dirty) rn.value = c.repoName || DEFAULT_REPO;
     var tok = $('csToken');
-    if (tok && getToken()) tok.placeholder = '已保存在本机（粘贴新 Token 可替换）';
+    var connected = !!getToken();
+    if (tok) tok.placeholder = connected ? '已保存在本机，粘贴新 Token 可替换' : '粘贴云盘 Token';
+    var manual = $('csBtnSyncNow');
+    if (manual) manual.hidden = !connected;
     var lines = [];
-    lines.push(c.enabled ? '☁️ 自动同步已开启' : '☁️ 自动同步未开启（可手动点下方按钮同步）');
-    lines.push('目标资料库：' + (c.repoName || DEFAULT_REPO) + '（电脑客户端同步该库即可在本地看到 .md 文件）');
-    lines.push('上次同步：' + fmtTimeShort(st.lastSyncAt));
-    if (st.lastSyncAt && !st.lastError) {
-      lines.push('本次结果：云端共 ' + (st.total || 0) + ' 个 .md 文件 · 新传/更新 ' + (st.uploaded || 0) + ' · 无需变化 ' + (st.skipped || 0) + ' · 清理过期文件 ' + (st.deleted || 0));
+    if (!connected) lines.push('请先保存云盘 Token 以连接资料库。');
+    else {
+      lines.push('资料库  ' + (c.repoName || DEFAULT_REPO));
+      lines.push('上次同步  ' + fmtTimeShort(st.lastSyncAt));
     }
-    if (st.lastError) lines.push('⚠️ 最近错误：' + st.lastError);
+    if (st.lastSyncAt && !st.lastError) {
+      lines.push('共 ' + (st.total || 0) + ' 个文件 · 更新 ' + (st.uploaded || 0) + ' · 跳过 ' + (st.skipped || 0) + ' · 清理 ' + (st.deleted || 0));
+    }
+    var summary = $('cloudSummary');
+    if (summary) summary.textContent = !c.enabled ? '未开启' : (!getToken() || st.lastError) ? '需检查' : '已开启';
     $('csStatus').textContent = lines.join('\n');
     var box = $('csStats');
     if (box) {
       if (st.lastError) { box.style.color = 'var(--danger)'; box.textContent = st.lastError; }
-      else { box.style.color = ''; box.textContent = st.lastSyncAt ? ('云端 .md 文件数：' + (st.total || 0)) : ''; }
+      else { box.style.color = ''; box.textContent = ''; }
     }
   }
 
@@ -550,6 +556,7 @@
       await saveInputsToCfg();
       var btn = $('csBtnSyncNow');
       if (btn) btn.disabled = true;
+      $('csStatus').textContent = '正在同步到云盘…';
       try {
         var r = await syncNow();
         if (root.toast) root.toast('同步完成：共 ' + r.total + ' 个文件（更新 ' + r.uploaded + '）');

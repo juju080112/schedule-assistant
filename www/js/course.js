@@ -158,10 +158,10 @@
        - 只认 ① → 教务若**只挪走了一部分**（例如只挪了英语读写、没挪线性代数），
          没挪的那门当天就再也看不到 → 仍然漏课。
      并集两边都收：教务挪过来的照原样显示，没挪的按调课规则补上，同一门同节次只算一次。 */
-  function coursesOnDate(dateObj, weekNo, term) {
+  function coursesOnDate(dateObj, weekNo, term, knownList) {
     var nat = isoWeekday(dateObj);
     var eff = effectiveWeekday(dateObj, term);
-    var list = getList();
+    var list = knownList || getList();
     function pick(wd) {
       var out = [], seen = {};
       for (var i = 0; i < list.length; i++) {
@@ -317,13 +317,13 @@
 
   /* v1.8.20：原生后台同步（每日 06:30）完成后主动调用的统一入口
      —— 取回原生课表 → 对账展开课程日程 → 重绘，保证「不打开 App 也能在下次可见时看到最新三天的课」。 */
-  function syncFromNative() {
+  function syncFromNative(keepWeek) {
     return pullNativeState().then(function (adopted) {
       try { dropStaleSessions(); syncSessions(); } catch (e) {}
       /* v1.9.7：即使 4 天日程窗口没变化，也要按新课表重推 14 天提醒计划 */
       try { if (getSettings().enabled && getList().length) scheduleCourseNotifications(); } catch (e) {}
       try { if (typeof renderSchedule === 'function') renderSchedule(); } catch (e) {}
-      try { renderCourseTable(true); } catch (e) {}
+      try { renderCourseTable(!keepWeek); } catch (e) {}
       refreshTodayBarSafe();
       return adopted;
     });
@@ -351,7 +351,7 @@
       var wn = weekNoOf(d, term);
       if (wn < 1 || wn > (term.totalWeeks || 20)) continue;
       /* v1.9.3：与课表网格同源——自然星期与调课表并集，调课日（如 10-10 补周二课）照样生成日程与提醒 */
-      var todays = coursesOnDate(d, wn, term);
+      var todays = coursesOnDate(d, wn, term, list);
       for (var j = 0; j < todays.length; j++) {
         var c = todays[j];
         var key = c.name + '|' + dateKey(d) + '|' + c.startSlot;
@@ -594,6 +594,8 @@
         }).catch(function () {});
       }
     } catch (e) {}
+    syncSessions();
+    loadSettingsUI();
     var strategyName = { 'ustc-api': '官方接口直取', api: '接口直取', attr: '属性网格', table: '表格解析' }[parsed.strategy] || parsed.strategy;
     setSyncStatus('✔ 同步成功：' + parsed.courses.length + ' 门课程（来源：' + strategyName + '）', 'ok');
     toast('课表已同步：' + parsed.courses.length + ' 门课程');
@@ -683,8 +685,8 @@
   /* 课程详情：由 showCourseBlockDetail（课表页点课程块）提供。
      日程页里的课程条目已是普通待办，走通用详情面板，故不再需要 openCourseDetail。 */
   function closeCourseDetail() {
-    var mask = document.getElementById('courseMask');
-    if (mask) mask.hidden = true;
+    if (typeof hideSheet === 'function') hideSheet('courseMask');
+    else document.getElementById('courseMask').hidden = true;
   }
 
   /* ============ 日程页头部统计与同步入口 ============ */
@@ -712,6 +714,8 @@
 
   /* ============ 设置子页 UI ============ */
   function loadSettingsUI() {
+    var sumEl = document.getElementById('courseSummary');
+    if (sumEl) sumEl.textContent = getList().length ? getList().length + ' 门' : '尚未同步';
     var s = getSettings();
     var term = getTerm();
     var set = function (id, v) { var el = document.getElementById(id); if (el) el.value = v; };
@@ -725,7 +729,7 @@
     if (listEl) {
       var list = getList();
       if (!list.length) {
-        listEl.innerHTML = '<p class="hint">尚未同步。点课程表页右上角「同步」，在弹出的窗口里亲手登录教务系统即可自动抓取。</p>';
+        listEl.innerHTML = '<p class="hint">点上方「同步课表」，登录教务系统后会自动读取课表。</p>';
       } else {
         var byDay = [[], [], [], [], [], [], []];
         list.forEach(function (c) { if (c.weekday >= 1 && c.weekday <= 7) byDay[c.weekday - 1].push(c); });
@@ -827,10 +831,10 @@
     /* v1.8.20：顺序 = 先取回原生后台同步结果 → 再对账 → 最后推送排程。
        旧顺序（先 push 后 pull）会把原生较新的 syncedAt 用网页层的旧值覆盖，
        导致后台 06:30 的同步结果在启动时被判为「不新」而丢弃。 */
-    var afterAdopt = function () {
-      try { dropStaleSessions(); syncSessions(); } catch (e) {}
+    var afterAdopt = function (adopted) {
+      if (adopted) { try { dropStaleSessions(); syncSessions(); } catch (e) {} }
       if (getSettings().enabled && getList().length) { try { scheduleCourseNotifications(); } catch (e) {} }
-      try { if (typeof renderSchedule === 'function') renderSchedule(); } catch (e) {}
+      if (adopted && typeof renderSchedule === 'function') renderSchedule();
       try { renderCourseTable(true); } catch (e) {}
     };
     try {
@@ -905,37 +909,18 @@
     var m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(s || ''));
     return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
   }
-  /* v1.9.3：照抄 MyUSTC 的卡片配色。MyUSTC 的真身是它自己的 20 色鲜艳色板
-     （`Lpa;.<clinit>`：`#F6C900 #00BCD4 #F72585 …`）用 `Paint.setAlpha(100)`（≈39%）
-     画在白底卡片上，合成出来才是"马卡龙"。下面这些值就是「鲜艳色 × 39% + 白」的合成结果，
-     已用 MyUSTC 真机截图的颜色直方图逐条核对（如 #F6C900→#FBEA9B、#F72585→#FCAACF、
-     #00BCD4→#9BE5EE），因此观感与它一致，又不必依赖背景色。 */
+  /* 用课程名稳定分配颜色。色块中的时间、地点和标题均可独立辨认。 */
   var CT_PALETTE = [
-    '#FBEA9B',  /* ← #F6C900 黄 */
-    '#9BE5EE',  /* ← #00BCD4 青 */
-    '#FCAACF',  /* ← #F72585 粉 */
-    '#9BEEE6',  /* ← #00D5C0 薄荷 */
-    '#D6BCF6',  /* ← #9654E8 紫 */
-    '#FFB9BA',  /* ← #FF4D4F 珊瑚 */
-    '#9BE3C9',  /* ← #00B875 绿 */
-    '#A8D6FA',  /* ← #2196F3 蓝 */
-    '#FDD0A3',  /* ← #FA8714 橙 */
-    '#E3F39B'   /* ← #B8E000 黄绿 */
+    ['#e4efff','#28599b'], ['#dff5ef','#156957'], ['#f0e9ff','#68449e'],
+    ['#fff0db','#88531d'], ['#ffe9ed','#984760'], ['#dff4fc','#1f6485'],
+    ['#f8e8f9','#854381'], ['#edf3d9','#506d21']
   ];
-  /* 同色系描边：把底色按系数压暗（MyUSTC 的卡片也是同色系描边） */
-  function ctShade(hex, f) {
-    var n = parseInt(String(hex).slice(1), 16);
-    var r = Math.round(((n >> 16) & 255) * f), g = Math.round(((n >> 8) & 255) * f), b = Math.round((n & 255) * f);
-    return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
-  }
   function ctPaletteOf(name) {
     var h = 0;
     for (var i = 0; i < (name || '').length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-    var bg = CT_PALETTE[h % CT_PALETTE.length];
-    return { bg: bg, bd: ctShade(bg, 0.86) };
+    var pair = CT_PALETTE[h % CT_PALETTE.length];
+    return { bg: pair[0], bd: pair[1] };
   }
-  /* 每小节高度 / 课间空隙（CSS px）：量自 MyUSTC 真机截图（物理 px ÷ 4） */
-  var CT_SLOT_H = 31, CT_BLOCK_GAP = 5;
   function ctMD(d) { return ctPad2(d.getMonth() + 1) + '-' + ctPad2(d.getDate()); }
   function ctHM(slot) { var t = SLOT_START[slot - 1]; return t ? ctPad2(t[0]) + ':' + ctPad2(t[1]) : ''; }
   function ctEndHM(slot) {
@@ -976,10 +961,7 @@
     var title = document.getElementById('cdTitle');
     var body = document.getElementById('cdBody');
     if (title) title.textContent = c.name || '课程详情';
-    var ts = SLOT_START[c.startSlot - 1] || [0, 0];
-    var te = SLOT_START[c.endSlot - 1] || ts;
-    var endMin = te[0] * 60 + te[1] + 45;
-    var weeksTxt = (c.weeks && c.weeks.length) ? (c.weeks[0] + '-' + c.weeks[c.weeks.length - 1] + ' 周') : '全部周';
+    var weeksTxt = ctWeeksText(c);
     var wchar = ['', '一', '二', '三', '四', '五', '六', '日'];
     var term = getTerm();
     /* 格子里那一列的实际日期（可能是调课日），没有则退回按课程常规星期推算 */
@@ -992,18 +974,19 @@
         if (eff !== isoWeekday(dayDate)) mark = '补周' + wchar[eff] + '课（调课）';
       }
     }
-    if (body) {
-      body.innerHTML = '<pre class="diag-pre">' + escapeHtml(
-        '课程：' + (c.name || '') + '\n' +
-        '日期：' + (dayDate ? fmtYMD(dayDate) + '（周' + wchar[isoWeekday(dayDate)] + '·第 ' + weekNo + ' 周' + (mark ? '·' + mark : '') + '）' : '—') + '\n' +
-        '常规星期：周' + wchar[c.weekday] + '\n' +
-        '节次：第 ' + c.startSlot + ' - ' + c.endSlot + ' 节\n' +
-        '时间：' + ts[0] + ':' + ctPad2(ts[1]) + ' - ' + Math.floor(endMin / 60) + ':' + ctPad2(endMin % 60) + '\n' +
-        '地点：' + (c.location || '—') + '\n' +
-        '教师：' + (c.teacher || '—') + '\n' +
-        '周次：' + weeksTxt + '（当前查看第 ' + weekNo + ' 周）') + '</pre>';
-    }
-    mask.hidden = false;
+    var slots = '第 ' + c.startSlot + (c.endSlot > c.startSlot ? '–' + c.endSlot : '') + ' 节';
+    var rows = [
+      ['date', '日期', dayDate ? fmtYMD(dayDate) + ' 周' + wchar[isoWeekday(dayDate)] + (mark ? ' · ' + mark : '') : '—'],
+      ['clock', '时间', (c.customTime || slotTimeText(c.startSlot, c.endSlot)) + ' · ' + slots],
+      ['pin', '地点', c.location || '未提供'],
+      ['person', '教师', c.teacher || '未提供'],
+      ['grid', '周次', weeksTxt + '（第 ' + weekNo + ' 周）'],
+      ['sync', '常规星期', '周' + wchar[c.weekday]]
+    ];
+    if (body) body.innerHTML = rows.map(function (row) {
+      return '<div class="cd-row">' + icon(row[0]) + '<span>' + row[1] + '</span><b>' + escapeHtml(row[2]) + '</b></div>';
+    }).join('');
+    showSheet('courseMask');
   }
 
   function renderCourseTable(reset) {
@@ -1015,6 +998,10 @@
     var isEmpty = !getList().length;
     if (emptyEl) emptyEl.hidden = !isEmpty;
     if (grid.style) grid.style.display = isEmpty ? 'none' : '';
+    var bar = document.getElementById('ctWeekBar');
+    if (bar) bar.hidden = isEmpty;
+    var syncControl = document.getElementById('btnCtSync');
+    if (syncControl) syncControl.hidden = isEmpty;
 
     /* 周次切换按钮（只绑一次） */
     if (!ctBound) {
@@ -1031,13 +1018,21 @@
       var allBtn = document.getElementById('ctAll');
       if (allBtn) allBtn.addEventListener('click', function () {
         ctShowAll = !ctShowAll;
-        if (allBtn.classList) allBtn.classList.toggle('ct-on', ctShowAll);
         renderCourseTable();
       });
       var syncBtn = document.getElementById('btnCtSync');
       if (syncBtn) syncBtn.addEventListener('click', function () { sync(); });
     }
-    if (ctShowAll) { renderCourseAll(); return; }
+    var toggle = document.getElementById('ctAll');
+    if (toggle) {
+      toggle.classList.toggle('ct-on', ctShowAll);
+      toggle.setAttribute('aria-pressed', String(ctShowAll));
+    }
+    if (ctShowAll) {
+      document.getElementById('ctPrev').disabled = document.getElementById('ctNext').disabled = false;
+      renderCourseAll();
+      return;
+    }
 
     var term = getTerm();
     var list = getList();
@@ -1049,8 +1044,11 @@
     var total = term.totalWeeks || 20;
     var cur = Math.min(Math.max(ctCurrentWeekNo(), 1), total);
     var view = Math.min(Math.max(cur + ctWeekOffset, 1), total);
+    ctWeekOffset = view - cur;
+    document.getElementById('ctPrev').disabled = view <= 1;
+    document.getElementById('ctNext').disabled = view >= total;
     var lab = document.getElementById('ctWeekLabel');
-    if (lab) lab.textContent = '第 ' + view + ' 周' + (view === cur ? ' · 本周' : '');
+    if (lab) lab.textContent = '第 ' + view + ' 周' + (view === ctCurrentWeekNo() ? ' · 本周' : '');
 
     var w1 = ctParseDate(term.week1Sunday) || new Date();
     /* v1.9.3：列顺序照抄 MyUSTC 与教务处教学日历——一周是「周日 → 周六」，周日在最左，
@@ -1058,7 +1056,7 @@
     var weekSun = new Date(w1.getFullYear(), w1.getMonth(), w1.getDate() + (view - 1) * 7);
     var weekSat = new Date(weekSun.getFullYear(), weekSun.getMonth(), weekSun.getDate() + 6);
     var rangeEl = document.getElementById('ctWeekRange');
-    if (rangeEl) rangeEl.textContent = ctMD(weekSun) + ' ~ ' + ctMD(weekSat);
+    if (rangeEl) rangeEl.textContent = ctMD(weekSun) + ' – ' + ctMD(weekSat);
 
     if (!list.length) {
       grid.innerHTML = '<div class="ct-empty">还没有课表数据。点右上角「同步」，在弹出的教务页面里登录一次即可。<br>当前学期：'
@@ -1085,24 +1083,23 @@
       html += '<div class="ct-day' + (isToday ? ' ct-today' : '') + (off ? ' ct-holiday' : '') + '">'
         + '<div class="ct-dayhead"><b>' + dowNames[d] + '</b><small>'
         + (dayDate.getMonth() + 1) + '/' + dayDate.getDate()
-        + (mark ? '<span class="' + markCls + '"> · ' + mark + '</span>' : '')
+        + (mark ? '<span class="' + markCls + '">' + mark + '</span>' : '')
         + '</small></div><div class="ct-daybody">';
       if (!off) {
         /* 自然星期 + 调课表取并集：教务自己排的补课与我们的调休表都不漏 */
-        coursesOnDate(dayDate, view, term).forEach(function (c) {
-          var top = (c.startSlot - 1) * CT_SLOT_H + 1;
-          var h = (c.endSlot - c.startSlot + 1) * CT_SLOT_H - CT_BLOCK_GAP;
+        coursesOnDate(dayDate, view, term, list).forEach(function (c) {
+          var slots = (c.endSlot || c.startSlot) - c.startSlot + 1;
           var pal = ctPaletteOf(c.name);
-          html += '<div class="ct-block" style="top:' + top + 'px;height:' + h + 'px;--ct-bg:' + pal.bg + ';--ct-bd:' + pal.bd
-            + '" data-idx="' + c.idx + '" data-day="' + dayKey + '">'
-            + '<span class="ct-btime">' + (c.customTime ? escapeHtml(c.customTime.split('-')[0]) : ctHM(c.startSlot)) + '</span>'
-            + '<span class="ct-bname">' + escapeHtml(c.name)
-            + (c.via === 'adjust' ? '<i class="ct-badj">补</i>' : '') + '</span>'
-            + (c.teacher ? '<span class="ct-bmeta">' + escapeHtml(c.teacher) + '</span>' : '')
-            + '<span class="ct-bmeta">' + c.startSlot + (c.endSlot !== c.startSlot ? '-' + c.endSlot : '') + '节</span>'
+          var start = fmtHM(sessionStartTs(dayDate, c)), end = fmtHM(sessionEndTs(dayDate, c));
+          html += '<button class="ct-block' + (slots === 1 ? ' ct-short' : '') + '" style="--start:' + (c.startSlot - 1)
+            + ';--span:' + slots + ';--ct-bg:' + pal.bg + ';--ct-bd:' + pal.bd
+            + '" data-idx="' + c.idx + '" data-day="' + dayKey + '" aria-label="'
+            + escapeHtml(c.name + ' ' + start + '–' + end + ' ' + (c.location || '')) + '">'
+            + '<span class="ct-btime">' + start + '</span>'
+            + '<span class="ct-bname">' + escapeHtml(c.name) + '</span>'
             + (c.location ? '<span class="ct-broom">' + escapeHtml(c.location) + '</span>' : '')
-            + '<span class="ct-bend">' + (c.customTime ? escapeHtml(c.customTime.split('-')[1] || '') : ctEndHM(c.endSlot)) + '</span>'
-            + '</div>';
+            + (slots >= 3 ? '<span class="ct-bend">' + end + '</span>' : '')
+            + '</button>';
         });
       }
       html += '</div></div>';
@@ -1230,7 +1227,7 @@
   function exportDiagnostics() {
     var p = coursePlugin();
     if (!p || !p.dumpDiagnostics) { toast('当前环境不支持导出诊断（需在 App 内运行）'); return; }
-    var payload = { exportedAt: new Date().toISOString(), appVersion: 'v1.9.64' };
+    var payload = { exportedAt: new Date().toISOString(), appVersion: 'v1.10.2' };
     try { payload.term = getTerm(); } catch (e) {}
     try { payload.courses = getList(); } catch (e) {}
     try { payload.syncedAt = getSyncAt() ? new Date(getSyncAt()).toISOString() : null; } catch (e) {}

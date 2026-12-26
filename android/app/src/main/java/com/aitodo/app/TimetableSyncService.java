@@ -70,7 +70,7 @@ public class TimetableSyncService extends Service {
         }
         Notification n = new NotificationCompat.Builder(this, FG_CHANNEL)
                 .setContentTitle("正在自动同步课表…")
-                .setSmallIcon(getApplicationInfo().icon)
+                .setSmallIcon(R.drawable.ic_stat_icon)
                 .setOngoing(true)
                 .build();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -98,6 +98,7 @@ public class TimetableSyncService extends Service {
             s.setBlockNetworkImage(true);
             s.setCacheMode(WebSettings.LOAD_DEFAULT);
             CookieManager.getInstance().setAcceptCookie(true);
+            CourseSessionCookies.restore(this);
             wv.setWebViewClient(new WebViewClient() {
                 @Override
                 public void onPageFinished(WebView view, String u) {
@@ -166,6 +167,7 @@ public class TimetableSyncService extends Service {
                 fail("课表自动同步未成功（可能登录已过期），请打开 App 手动同步一次");
                 return;
             }
+            try { CourseSessionCookies.save(this); } catch (Exception ignored) {}
             JSONObject st = CourseAutoSync.loadState(this);
             JSONArray keep = new JSONArray();
             for (int i = 0; i < cs.length(); i++) {

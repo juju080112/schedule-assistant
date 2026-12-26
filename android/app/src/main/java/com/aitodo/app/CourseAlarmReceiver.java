@@ -35,7 +35,7 @@ public class CourseAlarmReceiver extends BroadcastReceiver {
                     .setContentTitle(title)
                     .setContentText(body)
                     .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
-                    .setSmallIcon(context.getApplicationInfo().icon)
+                    .setSmallIcon(R.drawable.ic_stat_icon)
                     .setAutoCancel(true)
                     .build();
             nm.notify(nid, n);
