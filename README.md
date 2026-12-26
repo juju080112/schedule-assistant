@@ -257,13 +257,58 @@ npm run test:ui
 
 ## 适配其他学校
 
-教务同步目前只适配**中国科学技术大学新版教务系统**（`jw.ustc.edu.cn`）的数据结构。要适配其他学校，主要改两处：
+课表同步目前只内置适配**中国科学技术大学新版教务系统**（`jw.ustc.edu.cn`）。
 
-1. `android/app/src/main/assets/course-ustc.js`：抓取脚本（改成目标学校课表页的接口或 DOM 解析），输出格式为
-   ```json
-   { "ok": true, "courses": [{ "name": "", "teacher": "", "location": "", "weekday": 1, "startSlot": 1, "endSlot": 2, "weeks": [1,2,3] }], "term": { "week1Sunday": "YYYY-MM-DD" } }
-   ```
-2. `www/js/course.js` 里的作息表 `SLOT_START`（每小节的开始时间）与周次换算规则（`weekNoOf`，注意不同学校「一周从周日还是周一开始」不同）
+**注意：适配外校不是只改两处。** 登录窗口的脚本注入门禁、会话 Cookie 持久化域名、注入脚本内部的就绪条件、内置中科大节假日/调休表、作息时刻表与周次锚点全都写死了中科大参数；少改一处就会出现「脚本根本不注入 / 永远不触发抓取 / 免登录与后台同步失效 / 外校课表被强套中科大放假调休」。日程三栏、原生提醒、常驻通知栏与 AI 解析跟学校无关，不需要改。
+
+### 复用现有架构（不要重造）
+- **登录**：沿用内置 `CourseLoginActivity`（WebView），由用户本人输入账号密码、亲手过滑块/短信二次认证；代码不读取、不保存密码。
+- **取数**：登录后在教务域名页内注入 `course-ustc.js`，由脚本发同源只读 `GET`（`credentials: 'include'`）拉取课表 JSON 接口；若本校只有 HTML 表格课表页，则从 DOM 解析行数据。
+- **回传与调度**：沿用脚本现成的 `send(report)`（同时写 `window.__aitodoLastResult` 并调 `Android.importCourse`）回传给 `course.js` 的 `processReport`，自动对账、展开日程、排原生闹钟。
+
+### 9 处必改位置清单（按当前 `main` / `v1.10.2` 源码核对）
+
+| # | 文件与符号（行号为 v1.10.2 参考） | 当前作用 | 外校要改成什么 |
+|---|---|---|---|
+| 1 | `CourseLoginActivity.java`：`DEFAULT_URL`（约 L65） | 登录窗口初始打开的教务课表入口地址 | 本校教务课表直达页 URL（未登录由 CAS/统一认证自动跳转） |
+| 2 | `CourseLoginActivity.java`：`onPageFinished` 里的 `onJw`（`host.indexOf("jw.ustc.edu.cn")`，约 L264） | **是否向页面注入 `course-ustc.js`** 的域名门禁 | 精确匹配本校教务主机名（不要用泛匹配 `edu.cn`，避免在统一认证页乱注入） |
+| 3 | `CourseLoginActivity.java`：`onSchedule` 与 `startGrab` 的域名条件（含 `jw.ustc.edu.cn`、`id.ustc.edu.cn`、`passport.ustc.edu.cn`，约 L267–274、L331–335） | 课表页状态文案判断；手动重试后通用 DOM 兜底跳过的认证域名 | 本校课表 URL/标题特征与本校统一认证域名（建议抽成类顶部常量一次改全） |
+| 4 | `CourseSessionCookies.java`：`ORIGINS`（约 L32） | 免登录会话 Cookie 持久化备份/恢复的域名列表（仅本机私有存储） | 本校教务域名 + 统一认证域名（必要时加 SSO 跳转中转域名） |
+| 5 | `course-ustc.js`：`elementsReady()` 里的 `host.indexOf('jw.ustc.edu.cn')` 与 `pathname.indexOf('course-table')` | 注入脚本**内部**的就绪门禁，不过则不触发抓取 | 改成本校教务域名与本校课表 URL 特征 |
+| 6 | `course-ustc.js`：`extractSemesterId` / `extractStudentTableId` / `attempt` 的请求地址与解析 | 提取学期 ID 与学生课表 ID 并请求 `/for-std/course-table/semester/{semId}/print-data/{id}` | 改成本校接口参数与响应解析（或 HTML DOM 解析）。保留 `pollTimer`、`__aitodoUstcReset`（清定时器并清旧 `__aitodoLastResult`）、`stopPoll`、`send` 骨架；`ok:true` 只在确实拿到非空课程时返回 |
+| 7 | `www/js/course.js`：`DEFAULT_TERM`（`label` / `week1Sunday` / `totalWeeks` / `overrides` / `holidays`，约 L18–38） | 中科大 2026 秋季学期周次锚点与内置节假日、调课覆盖表 | **必须清空或替换中科大的 `overrides` 与 `holidays`**——`getTerm()` 会把内置 `overrides` 覆盖合并、把 `holidays` 并集合并进已存配置，不清会让外校课表按中科大中秋/国庆/调休停课！没有本校校历数据时先设 `overrides: {}`、`holidays: []` |
+| 8 | `www/js/course.js`：`weekNoOf` 用到的 `week1Sunday` 锚点 + `SLOT_START` / `SLOT_MINUTES`（约 L40–45） | 周次计算锚点（代码按周日起算周）与节次开始时刻/每小节分钟数 | 先读 `weekNoOf()` 与 `parseKey()` 源码按公式反推正确的 `week1Sunday` 值，**不要望文生义直接填开学第一天**；`SLOT_START` 换成本校各节上课时刻，`SLOT_MINUTES` 改每小节时长（若下午/晚上间隔不同，检查下课时刻推算与课表网格显示是否需按节次精确计算） |
+| 9 | `tools/course-logic-test.js`、`tools/course-ustc-script-test.js` 的测试夹具 | 写死了中科大校历断言（如 `2026-08-30` 锚点、`2026-09-20` 校庆调课、`2026-09-25` 中秋放假、中科大接口样例 URL） | 换校历/接口后同步把测试夹具更新为本校样例，再跑 `npm test`；**不允许直接删掉测试断言凑通过** |
+
+### 解析结果的数据契约（字段写错会串星期或丢课）
+`send(report)` 发出的 JSON 顶层结构（`ok:true` 时 `courses` 必须非空，原生只收 `ok:true` 且非空的结果并返回 App；`ok:false` 只显示错误原因并保留窗口）：
+
+```json
+{
+  "ok": true,
+  "strategy": "school-api",
+  "courses": [
+    { "name": "课程名", "teacher": "教师", "location": "教室", "weekday": 1, "startSlot": 1, "endSlot": 2, "weeks": [1,2,3], "customTime": "" }
+  ],
+  "term": { "week1Sunday": "YYYY-MM-DD" },
+  "debug": { "steps": ["接口与解析诊断说明"] }
+}
+```
+
+各字段硬性约束（`course.js` `normalizeCourse` / `isoWeekday` 源码口径）：
+- `weekday`：**`1` = 周一、`2` = 周二 … `6` = 周六、`7` = 周日**。若学校接口用「周日 = 0」或「周日 = 1」，必须先在脚本里换算成上述编码再放进 `courses`，并拿一门已知星期几的课抽查。
+- `startSlot` / `endSlot`：整数且 **`1 <= startSlot <= 14`、`endSlot >= startSlot`**（超出 1~14 或 `0` 节会被 `normalizeCourse` 置空丢弃）。没有节次只有真实起止时间的讲座/研讨活动，用 `customTime: "HH:mm-HH:mm"` 记录真实时刻，同时给一个合理的分桶 `startSlot`。
+- `weeks`：**展开后的整数数组**（1~30，去重升序）。第 2–4 周及第 8 周单周要展开成具体周数列表，不能只写起止数字或保留「单周」文字。
+- `term`：可为 `null`（则沿用本地已存的 `week1Sunday`）；若上报 `week1Sunday` 必须与实际代码公式一致。
+
+### 构建签名冲突与验收标准
+- **签名不同不能互相覆盖**：自编译 APK 与 GitHub Release 的正式签名不同。不要先装官方版再覆盖装自编译版（会报签名冲突）；直接安装自编译版。若手机已有官方版，先备份确认数据处理方式，再卸载旧版安装自编译版。
+- **验收全部通过再交付**：
+  1. 更新夹具后的 `npm test` 全部通过，并为外校页面样例补充脚本单测（覆盖周次展开、weekday 映射、非课表页不抓）。
+  2. 在模拟器或真机上由本人登录一次：进入课表页后无需手动点按钮即可自动抓回并关闭窗口返回 App。
+  3. 至少抽查 3 门课（含单双周或不同周次）的星期、起止节次/时刻、地点、教师、周次与本校网页课表一致。
+  4. **强杀 App 进程冷启动**后再点「同步」，无需重新输密码即可自动同步成功（会话经 SSO 自动跳转换票无需手输）。
+  5. 连续同步两次成功，无重复节次、不卡在「正在同步」。
 
 ## 常见问题
 
@@ -271,7 +316,7 @@ npm run test:ui
 Android 12+ 需要「闹钟与提醒」权限，国产 ROM 还需要自启动 + 后台运行白名单。到 **设置 → 使用指南** 按提示逐项打开。
 
 **课表同步失败？**
-先确认能在弹出的窗口里正常登录并进入课表页；登录过期时重新同步一次即可。抓取走的是教务官方接口，失败时会回退为页面解析。
+先确认能在弹出的窗口里正常登录并进入课表页，且网络能访问教务系统（校外可能需学校 VPN）。抓取以教务官方接口直取为主；手动点「重新同步」约 6.5 秒未拿到结果且当前不在统一认证登录页时，会补跑一次页面 DOM 解析兜底。v1.10.2 起失败时窗口保持打开并在底部显示具体原因，可直接点「重新同步」重试。
 
 **为什么日程里的课表只显示未来几天？**
 课程日程按「当天 + 3 天」滚动展开，避免历史数据堆积；提醒由网页层生成的 **14 天精确计划**经原生闹钟执行，不依赖应用是否打开。若日程窗口内恰好全是假期，日程页顶部会显示「未来三天无课（假期/无排课）」，不是没生成。
@@ -413,7 +458,40 @@ Run `npm ci` and `npm test` for all five logic suites. CI runs them before `cap 
 
 ## Adapting to another university
 
-The course sync currently targets the USTC registrar system (`jw.ustc.edu.cn`). Two places matter: `android/app/src/main/assets/course-ustc.js` (the injected fetch/parse script) and `www/js/course.js` (the period start times `SLOT_START` and the week-number rule `weekNoOf` — note that some schools start a week on Sunday, others on Monday).
+Course sync currently targets the USTC registrar (`jw.ustc.edu.cn`). **It is NOT just two places.** Hardcoded USTC hosts and calendar rules live in the login window's injection gate, cookie persistence, the injected script itself, and the bundled term calendar — miss one and you get "script never injected", "fetch never starts", "session lost on background sync", or "your courses cancelled on USTC holidays".
+
+### What you can reuse as-is
+- **Login**: the built-in `CourseLoginActivity` WebView — the user types their own credentials and passes CAPTCHA / SMS checks themselves. Code never reads passwords.
+- **Fetch & return**: inject `course-ustc.js` on the university's domain, make read-only same-origin `GET` requests (`credentials: 'include'`) to a JSON endpoint (or parse an HTML timetable), and return via the existing `send(report)` helper. `processReport` reconciliation, native alarms and all non-course features work unchanged.
+
+### All 9 USTC-specific places to change (verified against `main` / `v1.10.2`)
+
+1. `CourseLoginActivity.java` → `DEFAULT_URL` (~L65): initial course-table landing URL → your school's course-table URL.
+2. `CourseLoginActivity.java` → `onJw` in `onPageFinished` (`host.indexOf("jw.ustc.edu.cn")`, ~L264): **whether `course-ustc.js` gets injected at all** → exact host match for your registrar (don't broadly match `edu.cn`, which would inject on SSO pages).
+3. `CourseLoginActivity.java` → `onSchedule` & `startGrab` host conditions (`jw.ustc.edu.cn`, `id.ustc.edu.cn`, `passport.ustc.edu.cn`, ~L267–274, L331–335): schedule-page status check and domains skipped by the DOM fallback → your course-table URL/title hints and your SSO host(s) (prefer grouping them into class constants).
+4. `CourseSessionCookies.java` → `ORIGINS` (~L32): domains whose session cookies are backed up/restored in private local storage for password-free sync → your registrar + SSO domain(s) (plus SSO bounce hosts if needed).
+5. `android/app/src/main/assets/course-ustc.js` → `elementsReady()` gates (`host.indexOf('jw.ustc.edu.cn')` and `pathname.indexOf('course-table')`): the injected script's own readiness gate → your registrar host and course-table path patterns.
+6. `course-ustc.js` → `extractSemesterId` / `extractStudentTableId` / `attempt` request URL and parser: semester/table ID extraction and `/semester/{semId}/print-data/{id}` fetch → your school's API params & JSON (or DOM) parser. Keep the `pollTimer` cleanup, `__aitodoUstcReset` (clears timer and stale `__aitodoLastResult`), `stopPoll` and `send` structure; only report `ok: true` with non-empty `courses`.
+7. `www/js/course.js` → `DEFAULT_TERM` (`label` / `week1Sunday` / `totalWeeks` / `overrides` / `holidays`, ~L18–38): USTC 2026 autumn calendar. **`getTerm()` force-merges `DEFAULT_TERM.overrides` over saved overrides and unions `holidays` into saved holidays**, so you **must clear or replace USTC's overrides & holidays** (use `overrides: {}`, `holidays: []` if you have no school calendar data yet), otherwise courses get cancelled on USTC holidays/make-up days.
+8. `www/js/course.js` → `weekNoOf` anchor `week1Sunday` + `SLOT_START` / `SLOT_MINUTES` (~L40–45): read `weekNoOf()` and `parseKey()` source first and compute the correct anchor value mathematically (don't guess by the name "week1Sunday" — the code counts weeks from Sunday); replace `SLOT_START` with your period start times and `SLOT_MINUTES` with minutes per period (check end-time rendering if afternoon/evening gaps differ).
+9. `tools/course-logic-test.js` & `tools/course-ustc-script-test.js` fixtures: currently assert USTC-specific dates (`2026-08-30` anchor, `2026-09-20` override, `2026-09-25` holiday) and USTC URLs → update fixtures to your school samples, then run `npm test`; **never delete assertions just to make tests pass**.
+
+### Output contract for `courses` (strict)
+`send(report)` JSON: `{ ok: true, strategy: "school-api", courses: [...], term: { week1Sunday: "YYYY-MM-DD" } | null, debug: { steps: [...] } }`.
+
+- `weekday`: **integer `1` = Monday … `6` = Saturday, `7` = Sunday** (`isoWeekday` convention). If your API uses Sunday=0 or Sunday=1, convert it in the script first.
+- `startSlot` / `endSlot`: integers with **`1 <= startSlot <= 14`** and `endSlot >= startSlot` (`0` or >14 are dropped by `normalizeCourse`). For activities with no slot number but exact times, set `customTime: "HH:mm-HH:mm"` and a sensible bucket `startSlot`.
+- `weeks`: **expanded integer array** of teaching weeks (1–30, sorted, unique) — odd/even weeks and ranges must be expanded, not left as start/end numbers.
+- Only `ok: true` with non-empty `courses` completes and closes the login window; `ok: false` shows the reason in the window footer and keeps it open for retry.
+
+### Build signature & acceptance checklist
+- **Signature mismatch**: self-built APKs do not share the GitHub Release signature — don't install the official release over/under a self-built build expecting in-place overwrite. Install your self-built APK directly (back up data and confirm with the user before uninstalling an existing official copy).
+- **Done means verified**:
+  1. Updated `npm test` suites pass (plus a script unit test for your page/JSON fixture covering weekday mapping and week expansion).
+  2. Real login on emulator or device: after reaching the course page, it fetches and returns automatically without extra taps.
+  3. Spot-check at least 3 courses (including odd/even-week ones) for weekday, slot/time, room, teacher and weeks against the school's official page.
+  4. After **force-stopping the app**, sync again without re-entering a password (automatic SSO ticket redirects are fine).
+  5. Two consecutive syncs succeed without duplicate sessions or hanging on "syncing".
 
 ## License
 
