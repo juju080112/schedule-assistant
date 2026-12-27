@@ -12,19 +12,22 @@
     <header class="header">
       <div class="page-title" id="agendaTitle">
         <h1>日程</h1>
-        <button class="round glass" id="btnSearch" aria-label="搜索日程" data-icon="search"></button>
-        <button class="round glass" id="btnCalendar" aria-label="按日期查看" data-icon="date"></button>
+        <div class="title-actions glass" role="group" aria-label="查找日程">
+          <button class="round" id="btnSearch" aria-label="搜索日程" data-icon="search"></button>
+          <button class="round" id="btnCalendar" aria-label="按日期查看" data-icon="date"></button>
+        </div>
       </div>
       <div class="page-title search-bar" id="searchBar" hidden>
-        <label class="search-field" data-icon="search">
+        <label class="search-field glass" data-icon="search">
           <input id="scheduleSearch" type="search" placeholder="搜索日程或备注" aria-label="搜索日程或备注" autocomplete="off" enterkeyhint="search">
         </label>
         <button id="closeSearch" class="text-btn">取消</button>
       </div>
-      <div class="sch-tabs segment" id="schTabs" role="group" aria-label="日程状态">
+      <div class="sch-tabs segment glass" id="schTabs" role="group" aria-label="日程状态">
         <button class="sch-tab active" data-stab="unstarted" aria-pressed="true">未开始<span id="cntUnstarted">0</span></button>
         <button class="sch-tab" data-stab="unfinished" aria-pressed="false">未完成<span id="cntUnfinished">0</span></button>
         <button class="sch-tab" data-stab="done" aria-pressed="false">已完成<span id="cntDone">0</span></button>
+        <span class="glass-plate" aria-hidden="true"></span>
       </div>
       <div class="filter-row" id="scheduleFilter" hidden>
         <button id="clearDate" data-icon="x" class="chip"></button>
@@ -48,7 +51,7 @@
     <header class="header">
       <div class="page-title">
         <h1>智能解析</h1>
-        <button class="text-btn" id="btnClearParse">清空</button>
+        <button class="glass header-btn" id="btnClearParse">清空</button>
       </div>
     </header>
     <div class="content">
@@ -88,10 +91,12 @@
           <div class="ct-weeklabel" id="ctWeekLabel"></div>
           <div class="ct-range" id="ctWeekRange"></div>
         </div>
-        <button class="ct-nav" id="ctPrev" aria-label="上一周" data-icon="back"></button>
-        <button class="ct-now" id="ctNow">本周</button>
-        <button class="ct-nav" id="ctNext" aria-label="下一周" data-icon="next"></button>
-        <button class="ct-nav" id="ctAll" aria-label="全部课程" aria-pressed="false" data-icon="list"></button>
+        <div class="title-actions glass" role="group" aria-label="切换课表">
+          <button class="ct-nav" id="ctPrev" aria-label="上一周" data-icon="back"></button>
+          <button class="ct-now" id="ctNow">本周</button>
+          <button class="ct-nav" id="ctNext" aria-label="下一周" data-icon="next"></button>
+          <button class="ct-nav" id="ctAll" aria-label="全部课程" aria-pressed="false" data-icon="list"></button>
+        </div>
       </div>
     </header>
     <div class="content ct-content">
@@ -134,7 +139,7 @@
         <button class="set-link" data-sub="guide"><span class="set-ico" data-icon="book"></span>使用指南<span class="set-status"></span><span data-icon="next"></span></button>
         <button class="set-link" data-sub="data"><span class="set-ico" data-icon="folder"></span>数据管理<span class="set-status"></span><span data-icon="next"></span></button>
       </div>
-      <p class="version">日程助手 v1.10.2</p>
+      <p class="version">日程助手 v1.10.7</p>
     </div>
   </main>
 
@@ -145,8 +150,9 @@
       <button class="tab" data-page="page-coursetable" data-icon="grid">课程表</button>
       <button class="tab" data-page="page-chat" data-icon="chat">AI 助手</button>
       <button class="tab" data-page="page-settings" data-icon="settings">设置</button>
+      <span class="glass-plate" aria-hidden="true"></span>
     </nav>
-    <button class="add-fab" id="newSchedule" aria-label="新建日程" data-icon="plus"></button>
+    <button class="add-fab glass" id="newSchedule" aria-label="新建日程" data-icon="plus"></button>
   </div>
 
   <!-- 日期筛选。选中日期后仍能在三个状态间切换。 -->
@@ -201,10 +207,11 @@
         </div>
         <p class="hint" id="dRemindHint"></p>
         <div id="dBucketGroup">
-          <div class="seg-group segment" id="dBucketSeg" role="group" aria-label="日程状态">
+          <div class="seg-group segment glass" id="dBucketSeg" role="group" aria-label="日程状态">
             <button class="seg-btn" data-b="unstarted">未开始</button>
             <button class="seg-btn" data-b="unfinished">未完成</button>
             <button class="seg-btn" data-b="done">已完成</button>
+            <span class="glass-plate" aria-hidden="true"></span>
           </div>
         </div>
         <div class="detail-tools" id="dTools">
@@ -447,6 +454,8 @@
   <div id="toast" class="toast" role="status" hidden></div>
   <script src="lib/plugins.js" defer></script>
   <script src="js/icons.js" defer></script>
+  <script src="js/glass.js" defer></script>
+  <script src="js/launch.js" defer></script>
   <script src="js/ai-providers.js" defer></script>
   <script src="js/todo-utils.js" defer></script>
   <script src="js/app.js" defer></script>

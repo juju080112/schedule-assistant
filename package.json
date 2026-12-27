@@ -1,7 +1,7 @@
 {
   "name": "aitodo-app",
   "private": true,
-  "version": "1.10.2",
+  "version": "1.10.7",
   "description": "个人日程与教务课表助手（AI 解析、教务课表同步、三栏日程管理、云盘 Markdown 单向同步）",
   "scripts": {
     "test": "node tools/course-logic-test.js && node tools/ai-provider-test.js && node tools/todo-utils-test.js && node tools/cloud-md-test.js && node tools/course-ustc-script-test.js",

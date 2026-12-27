@@ -1,6 +1,6 @@
 # 日程助手 · Schedule Assistant
 
-> **当前版本：`v1.10.2`**（个人日程 + 中国科大教务课表 + AI 解析助手，Capacitor Android 应用）
+> **当前版本：`v1.10.7`**（个人日程 + 中国科大教务课表 + AI 解析助手，Capacitor Android 应用）
 > 核心链路：AI 把通知/截图/文件变成日程；教务课表登录后自动直取并展开到日程与提醒；日程按「未开始 / 未完成 / 已完成」三栏管理；可选把手机日程实时同步为电脑本地按天分三块的 Markdown 文件。
 
 
@@ -30,7 +30,8 @@
 ## 功能
 
 ### ⏰ 日程
-- 五个主页采用纯白背景。底部导航和部分按钮保留轻微的玻璃质感。
+- 五个主页使用纯白背景。底部导航、日程状态栏和半透明加号会折射背后滚过的内容。玻璃中央不加图案，控件边缘保留反光。
+- 点按或左右拖动底栏和状态栏都能切换选项。按下时玻璃轻微放大，滑过中间选项时图标和文字保持原样，松手确认落点。支持系统的减少动态效果和减少透明度偏好，具体效果取决于 Android WebView。
 - 点右下角 **＋** 新建日程。标题输入后按回车即可保存，也可以补充时间和备注。
 - 待办和课程按日期分组。点放大镜搜索标题和备注，点日历筛选某天或未安排时间的事项。
 - 「未开始」按时间正序排列，过时会标红并保留在原处。「未完成」和「已完成」按时间倒序，各栏分别记住滚动位置。
@@ -167,8 +168,10 @@ v1.9.8 起不再绑定智谱，支持**多提供方 + 自定义**。协议支持
 
 ## 下载与安装
 
-- 当前最新版本：**`v1.10.2`**（versionCode 130）
-- 到 [Releases](https://github.com/juju080112/schedule-assistant/releases) 下载最新 APK（`schedule-assistant-v1.10.2.apk` 为正式签名包）
+- 当前源码版本为 **`v1.10.7`**（versionCode 135）。
+- 冷启动或从最近任务划掉应用后重开时，图标的玻璃圆环和蓝圆在约一秒内展开成底栏和新建按钮。即使日程提醒服务还在运行，重新打开也会播放动画。普通切回前台、系统恢复原页面或关闭动画时，直接显示页面。
+- 拖动导航滑块时，玻璃会同时折射按钮文字、图标和下层页面。按住只预览，松手切换，手势被取消时保留原页。
+- 已发布的 APK 可在 [Releases](https://github.com/juju080112/schedule-assistant/releases) 下载。
 - 系统要求：**Android 6.0 (API 23) 及以上**
 - 首次安装需允许「安装未知来源应用」
 - **国产 ROM 请务必按「设置 → 使用指南」放行后台**（自启动、允许后台运行、锁定后台卡片），否则提醒与自动同步可能被系统清掉
@@ -178,6 +181,8 @@ v1.9.8 起不再绑定智谱，支持**多提供方 + 自定义**。协议支持
 ### 环境
 - Node.js 18+、JDK 17、Android SDK（compileSdk 35，需 build-tools）
 - 无需 Android Studio，命令行即可出包
+
+桌面图标与启动图已随源码提供。需要重新生成时，安装项目依赖后运行 `node tools/render-icon.js`。脚本使用本机 Chrome 或 Edge 绘制玻璃环和无加号的新建按钮，可通过 `CHROME_PATH` 指定浏览器。
 
 ```bash
 npm install                 # 安装依赖
@@ -352,6 +357,7 @@ Schedule Assistant automates the path from "I saw a notice" to "it reminded me o
 ### ⏰ Schedule
 - Three switchable top tabs: **Unstarted / Unfinished / Done**. Items stay in **Unstarted** (even overdue, shown in red in place) until you manually mark them; manual actions move them to **Unfinished** or **Done**. **Unstarted** is ascending by time; **Unfinished** and **Done** are descending (undated items newest-created first).
 - Todo and class sessions share the timeline, grouped by date, with lazy batches of 36 rows and per-tab scroll memory.
+- Tap or drag the floating navigation and status selectors. A white canvas keeps the timeline readable while the glass controls refract scrolling content on supported WebViews.
 - Tap **+** from any main page to add an item. Search titles and notes or filter by date.
 - Tap the circle on the right or swipe in either direction to complete or reopen an item. A short **Undo** prompt follows.
 - Open an item to edit, change status, copy or delete it. The **Completed** list includes a cleanup action.

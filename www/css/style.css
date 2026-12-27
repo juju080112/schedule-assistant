@@ -1,4 +1,4 @@
-/* 白底，透光只用于固定控件。列表行不捕获背景，也不运行滤镜。 */
+/* 白底内容层与悬浮工具栏。日程列表行不运行滤镜。 */
 :root {
   color-scheme: light;
   --ink: #141923;
@@ -20,7 +20,6 @@
   --page-width: 720px;
   --ease: cubic-bezier(.2,.75,.24,1);
   --shadow: 0 7px 22px -8px rgba(22,43,78,.14), 0 2px 5px rgba(22,43,78,.035);
-  --rim: inset 0 1px 0 #fff, inset 0 -1px 2px #263c6310, inset 0 0 0 1px #ffffffcc;
   --app-height: 100vh;
 }
 @supports (height: 100dvh) { :root { --app-height: 100dvh; } }
@@ -65,7 +64,7 @@ button > span[data-icon] { display: inline-grid; place-items: center; flex: none
   position: relative; background: #fff;
 }
 .page.active { display: flex; }
-.header { flex: none; padding: 10px var(--side) 12px; }
+.header { position: relative; z-index: 4; flex: none; padding: 10px var(--side) 12px; }
 .page-title { display: flex; align-items: center; min-height: 48px; gap: 10px; }
 .page-title h1, .month-bar h2 { flex: 1; }
 .content {
@@ -73,21 +72,58 @@ button > span[data-icon] { display: inline-grid; place-items: center; flex: none
   overflow: hidden auto; overscroll-behavior-y: contain; scrollbar-width: none;
   scroll-padding-block: 10px var(--nav-reserve); -webkit-overflow-scrolling: touch;
 }
-/* 白色收边让列表自然隐入底栏，手势安全区不会透出下一行文字。 */
-.page:not(#page-chat)::after {
-  content: ""; position: absolute; z-index: 3; bottom: 0; left: 0; right: 0;
-  height: calc(var(--nav-reserve) + 10px); pointer-events: none;
-  background: linear-gradient(180deg, #fff0, #ffffffb0 23%, #ffffffef 60%, #fff 90%);
+/* 底色始终纯白，仅在滚出内容区时渐隐列表。 */
+.page:where(:not(#page-chat)) .content {
+  --fade-end: #000 calc(100% - var(--nav-reserve) - 14px), #000b calc(100% - var(--nav-reserve) + 13px),
+    #0009 calc(100% - var(--nav-bottom) - 28px), #0000 calc(100% - var(--nav-bottom));
+  -webkit-mask-image: linear-gradient(var(--fade-end));
+  mask-image: linear-gradient(var(--fade-end));
 }
-.keyboard .page:not(#page-chat)::after { display: none; }
+.keyboard .page .content { --fade-end: #000 100%; }
 .content::-webkit-scrollbar, .sheet-content::-webkit-scrollbar { display: none; }
+
+/* 先轻微柔化背景，再通过位移图折射；不支持 SVG 滤镜时使用普通模糊。 */
 .glass {
-  background: linear-gradient(150deg, #ffffffc9 28%, #f3f7fbd9 75%, #fff);
-  border: 1px solid #e3e8efc9;
-  box-shadow: var(--rim), inset 1px -2px 3px #a3bbd929, 0 2px 4px #26375506, 0 5px 14px -4px #233c6526;
+  --glint-x: 23%; --glint-y: 5%;
+  --reflection: none; --tint: rgba(248, 251, 255, .36);
+  position: relative; isolation: isolate; border-radius: 100px;
+  background: var(--solid, #f3f7fd);
+  box-shadow: 0 0 0 .55px #21314219, 0 2px 5px -1px #1b262f1a, 0 6px 19px -3px #18253324, 0 12px 29px -9px #1a212918;
 }
+/* 玻璃底板、按钮和滑块是同一个容器里的三个独立绘制层。
+   容器本身不做滤镜，否则内层折射会与未变形的原字叠在一起。 */
+.glass-plate { display: none; position: absolute; inset: 0; pointer-events: none; z-index: 0; border-radius: inherit; }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :is(.segment, .tabbar).glass { background: none; }
+  .glass-plate { display: block; }
+  .glass:not(.segment):not(.tabbar), .glass-plate {
+    background: var(--tint) var(--reflection) center / 100% 100% no-repeat;
+    -webkit-backdrop-filter: blur(9px) saturate(145%);
+    backdrop-filter: blur(2.4px) var(--lens, blur(8px)) saturate(135%);
+  }
+}
+.glass::after {
+  content: ""; position: absolute; inset: 0; z-index: 4; pointer-events: none; border-radius: inherit; padding: 1.7px;
+  background: radial-gradient(ellipse 100px 58px at var(--glint-x) var(--glint-y), #fff 17%, #ffffffc9 42%, #fff0);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0; transition: opacity .4s;
+}
+.glass.touching::after { opacity: 1; transition-duration: .05s; }
+.title-actions { display: flex; align-items: center; padding: 1px 4px; gap: 2px; }
+.title-actions .icon { stroke-width: 1.95; }
+.title-actions button:active { background-color: #fff8; }
+.glass:is(button, .title-actions) { transition: transform .32s cubic-bezier(.2,1.56,.46,1); }
+.glass:is(button, .title-actions).touching { transform: scale(1.06); opacity: 1; transition-duration: .14s; }
+.glass:is(button, .title-actions, .search-field, .chat-input-row)::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; opacity: 0; pointer-events: none;
+  background: #fff4;
+  transition: opacity .42s;
+}
+.glass.touching:is(button, .title-actions, .search-field, .chat-input-row)::before { opacity: .8; transition-duration: .07s; }
 .round { width: 44px; height: 44px; border-radius: 50%; }
-.header-btn { border-radius: 24px; min-height: 42px; padding: 0 15px; font-size: 14px; }
+.header-btn { min-height: 44px; padding: 0 15px; font-size: 14px; }
 .header-btn .icon, .btn-soft .icon, .text-btn .icon { width: 18px; height: 18px; }
 .text-btn { min-height: 44px; color: var(--primary); padding: 0 4px; }
 .danger { color: var(--danger); }
@@ -95,68 +131,111 @@ button > span[data-icon] { display: inline-grid; place-items: center; flex: none
   width: 100%; min-height: 50px; border-radius: 16px; font-size: 16px; line-height: 1.4;
   padding: 11px 15px; margin-top: 14px; font-weight: 600;
 }
-.btn-primary, .add-fab, #btnChatSend {
-  color: #fff; background: linear-gradient(170deg,#2687ff 0%,#0969ed 65%,#0961e3);
-  box-shadow: inset 0 1.5px 1px #ffffff63, inset 0 -1px 2px #083e8b38, 0 6px 14px -5px #0767ec52;
+.btn-primary, #btnChatSend {
+  color: #fff; background: #086df4;
+  box-shadow: inset 0 1.5px 1px #ffffff63, inset 0 -1px 2px #083e8b38, 0 5px 12px -5px #14223638;
 }
 .btn-ghost, .dm-btn { color: var(--primary); background: var(--blue-soft); }
 .btn-danger { color: var(--danger); background: #fff1f2; }
 .btn-soft, .chip, .shortcuts button { color: var(--primary); background: var(--blue-soft); border-radius: 30px; padding: 0 16px; min-height: 42px; font-size: 14px; }
 .surface { background: #fff; box-shadow: var(--shadow); border: 1px solid var(--line); border-radius: 22px; }
 
-/* 滑动高亮片。背景和控件位置稳定，只移动活动项。 */
-.segment, .tabbar { --index: 0; position: relative; isolation: isolate; display: flex; }
+/* 滑块沿横轴单向移动。按压只改变尺寸，抬手时不重启横向动画。 */
+.segment, .tabbar { --index: 0; --gap: 4px; display: flex; padding: var(--gap); touch-action: pan-y pinch-zoom; }
 .segment::before, .tabbar::before {
-  position: absolute; z-index: -1; content: ""; pointer-events: none;
-  transform: translateX(calc(100% * var(--index))); transition: transform .25s var(--ease);
+  --x: calc(100% * var(--preview, var(--index)));
+  --glide: .28s cubic-bezier(.24,.52,.21,1);
+  --shape: translateY(0) scale(1);
+  position: absolute; content: ""; pointer-events: none; z-index: 3;
+  inset: var(--gap) auto var(--gap) var(--gap); border-radius: 50px;
+  width: calc((100% - var(--gap) * 2) / var(--slots));
+  backdrop-filter: var(--lift, none);
+  transform: translate3d(var(--x), 0, 0) var(--shape);
+  transition: transform var(--glide), background-color .2s, box-shadow .2s;
 }
-.segment {
-  margin-top: 16px; padding: 4px; height: 48px; border-radius: 30px;
-  background: linear-gradient(175deg, #edf0f4, #f4f6f9 85%); box-shadow: inset 0 1px 2px #3546610f, inset 0 0 0 1px #53678105;
+@supports (translate: 1px) {
+  .segment::before, .tabbar::before {
+    translate: var(--x);
+    transform: var(--shape);
+    transition: translate var(--glide), transform var(--lift-time, .25s) cubic-bezier(.2,1.14,.36,1),
+      background-color .2s, box-shadow .2s;
+  }
 }
-.segment::before {
-  inset: 4px auto 4px 4px; width: calc((100% - 8px) / 3); background: linear-gradient(165deg,#fff,#ffffffed);
-  border-radius: 24px; box-shadow: var(--rim), 0 1px 3px #152d501c, 0 4px 9px -4px #223c6133;
+.segment { --slots: 3; margin-top: 16px; height: 50px; }
+.segment button, .tab {
+  position: relative; z-index: 2; flex: 1; min-width: 0; border-radius: inherit;
+  color: #283345; font-weight: 550; transition: color .14s, transform .2s;
 }
-.segment button { min-width: 0; flex: 1; color: var(--secondary); font-size: 14px; gap: 6px; border-radius: 22px; }
-.segment .active, .segment .cur { color: var(--primary); font-weight: 650; }
+/* 将玻璃边沿和按钮圆角间的空隙交给对应按钮，保留原按钮尺寸供滑块折射使用。 */
+:is(.segment, .tabbar) button::before {
+  content: ""; position: absolute; inset: calc(-1 * var(--gap)) 0;
+}
+:is(.segment, .tabbar) button:first-child::before {
+  left: calc(-1 * var(--gap)); border-radius: 100px 0 0 100px;
+}
+:is(.segment, .tabbar) button:last-of-type::before {
+  right: calc(-1 * var(--gap)); border-radius: 0 100px 100px 0;
+}
+.segment button { font-size: 14px; gap: 6px; }
 .sch-tab span { font-size: 13px; font-weight: 550; }
 .bottom-dock {
   position: fixed; z-index: 10; bottom: var(--nav-bottom); left: 50%; transform: translateX(-50%);
   width: min(calc(100% - clamp(20px, 7vw, 34px)), 600px); display: flex; align-items: center; gap: clamp(8px,2.6vw,14px);
 }
 .tabbar {
-  flex: 1; min-width: 0; height: var(--nav-h); padding: 5px;
-  border-radius: 40px; background: linear-gradient(160deg,#ffffffed,#f8faffeb);
-  border-color: #d7dfebb3;
-  box-shadow: var(--rim), inset 1px -3px 5px #91abca24, 0 1px 4px #172e540a, 0 6px 23px -5px #2435552b;
+  --slots: 5; --gap: 7px; flex: 1; min-width: 0; height: var(--nav-h);
 }
-@supports (backdrop-filter: blur(10px)) {
-  .tabbar, .chat-input-row {
-    background: linear-gradient(160deg, #ffffffbc 12%, #f6f9fe85 64%, #ffffffca);
-    backdrop-filter: blur(22px) saturate(135%);
-  }
+.tabbar::before { --shape: translateY(0) scale(1.11,1.025); }
+.segment::before, .tabbar::before {
+  background: #ffffff05;
+  box-shadow: inset 0 1.5px 1px #fff, inset 1px 0 1px #ffffffd9, inset -1px -1.25px 1px #fffd,
+    inset 0 -3.5px 4px #3b46522e, inset 0 3px 5px #4e586416,
+    0 0 0 .6px #22293515, 0 1px 3px #1b242e17, 0 3px 9px -3px #22293230;
 }
-.tabbar::before {
-  inset: 5px auto 5px 5px; width: calc((100% - 10px)/5); border-radius: 30px;
-  background: linear-gradient(150deg,#e3f0ff,#edf6ffcc);
-  box-shadow: inset 0 -1px 2px #82b7f84d, inset 0 1px 1px #ffffffc4, inset 0 0 0 1px #90bdfc25;
+.tab { color: #191d25; flex-direction: column; gap: 2px; font-size: 11px; }
+.tab .icon { width: 24px; height: 24px; stroke-width: 1.95; }
+.tab.active .icon { stroke-width: 2.25; }
+:is(.segment, .tabbar) :is(.active, .cur) { color: #005be0; font-weight: 650; }
+:is(.segment, .tabbar).touching::before {
+  --shape: translateY(-1px) scale(1.1,1.19);
+  --lift-time: .095s;
+  background: #ffffff06;
+  box-shadow: inset 0 1.4px 1.5px #fffd, inset 0 -1.4px 1.6px #fffc, inset 0 0 0 1px #ffffff73,
+    inset 0 -4px 6px #333e4e33, inset 0 4px 5px #42495418, 0 1px 2px #1a222a22, 0 5px 16px -3px #1b252e48;
 }
-.tab { flex: 1; min-width: 0; flex-direction: column; gap: 3px; color: #59606d; font-size: 11px; font-weight: 550; border-radius: 30px; }
-.tab .icon { width: 23px; height: 23px; }
-.tab.active { color: var(--primary); font-weight: 650; }
-.tab.active .icon { stroke-width: 2.05; }
+:is(.segment, .tabbar).tracking::before { --glide: 38ms linear; }
+:is(.segment, .tabbar) button:active { transform: none; opacity: 1; }
+:is(.segment, .tabbar):not(.has-lens).touching:not(.tracking) .pressed { transform: scale(1.09); }
 .add-fab {
-  --size: min(var(--nav-h), 16vw, 62px);
+  --size: min(var(--nav-h), 16vw, 64px);
+  color: #fff;
+  --solid: #387ff2; --tint: rgba(0, 88, 235, .62);
   border-radius: 50%; width: var(--size); height: var(--size);
-  background: radial-gradient(90% 80% at 45% 0%, #ffffff2b, transparent 85%), linear-gradient(165deg,#2189ff,#0b68ef 65%,#1473fc);
-  box-shadow: inset 0 2px 2px #ffffff8f, inset 0 -2px 3px #164eb459, inset 0 0 0 1px #0874e02e, 0 6px 16px -4px #1468e564, 0 0 0 2px #ffffffbd;
+  box-shadow: inset 0 2px 3px #ffffffae, inset 0 -2px 3px #ffffff8c, inset 0 -5px 7px #002a5b2c,
+    0 2px 5px -1px #17202920, 0 6px 16px -3px #1e262c36;
 }
-.add-fab .icon { width: 32px; height: 32px; stroke-width: 2.1; }
+.add-fab::after { padding: 1.75px; }
+.add-fab .icon { width: 34px; height: 34px; stroke-width: 2.1; position: relative; }
 
+/* 启动期间直接移动真实控件。圆弧伸直后，画布与底栏在同一位置交接。 */
+.launch-arc { position: fixed; left: 0; top: 0; z-index: 9; pointer-events: none; }
+.launching:not(.landed) .page, .launching:not(.landed) .bottom-dock { pointer-events: none; }
+.launching .page.active { will-change: opacity; }
+.launching .tabbar, .launching .add-fab { will-change: transform; transition: none; }
+.launching .tabbar::before, .launching .tab { opacity: var(--launch-labels, 0); }
 
 /* 日程。时间对齐，课程和普通事项共用一条时间线。 */
-#agendaScroll { padding: 0 0 var(--nav-reserve); scroll-padding-top: 48px; }
+#page-schedule { --overlap: 62px; }
+#page-schedule:has(.filter-row:not([hidden])) { --overlap: 0px; }
+#agendaScroll {
+  margin-top: calc(-1 * var(--overlap)); padding: var(--overlap) 0 var(--nav-reserve);
+  scroll-padding-top: calc(var(--overlap) + 48px);
+  --fade-start: #0000 var(--overlap), #000 var(--overlap);
+  --under-glass: linear-gradient(#0000, #000b 32%, #000a 73%, #0000) center top /
+    calc(100% - 2 * var(--side) - 24px) calc(.8 * var(--overlap)) no-repeat;
+  -webkit-mask: linear-gradient(var(--fade-start), var(--fade-end)), var(--under-glass);
+  mask: linear-gradient(var(--fade-start), var(--fade-end)), var(--under-glass);
+}
 #scheduleScrollBody { min-height: 85%; }
 .agenda-day + .agenda-day { margin-top: 10px; }
 .date-head {
@@ -208,10 +287,10 @@ button > span[data-icon] { display: inline-grid; place-items: center; flex: none
 .chk.checked .icon { border-color: var(--primary); background: var(--primary); }
 #btnClearDone { margin: 16px auto; display: flex; font-size: 14px; }
 .more-rows { width: 100%; min-height: 50px; color: var(--primary); }
-.search-field { flex: 1; display: flex; align-items: center; gap: 8px; padding: 0 14px; background: var(--field); border-radius: 24px; }
+.search-field { flex: 1; display: flex; align-items: center; gap: 8px; padding: 0 14px; }
 .search-field .icon { color: var(--secondary); width: 20px; }
 .search-field input { padding: 10px 0; background: none; box-shadow: none; }
-.search-field:focus-within { box-shadow: inset 0 0 0 1.5px #85b6fa; }
+.search-field:focus-within, .chat-input-row:focus-within { outline: 1.5px solid #4598ffb8; }
 .filter-row { margin-top: 10px; }
 .chip { flex-direction: row-reverse; min-height: 36px; padding-inline: 12px; }
 .chip .icon { width: 17px; }
@@ -228,8 +307,8 @@ button > span[data-icon] { display: inline-grid; place-items: center; flex: none
 .empty-state, .chat-start { text-align: center; margin: clamp(30px,10vh,120px) auto 0; padding-inline: 22px; }
 .illustration {
   width: 78px; height: 78px; margin: 0 auto 19px; display: grid; place-items: center;
-  color: var(--primary); border-radius: 27px; background: linear-gradient(145deg,#f4faff,#e4f0ff);
-  box-shadow: inset 1px 2px 2px #fff, inset 0 -1px 3px #639bde35, 0 6px 17px #1476ed13; border: 1px solid #e2edfc;
+  color: var(--primary); border-radius: 27px; background: #f0f7ff;
+  box-shadow: inset 1px 2px 2px #fff, inset 0 -1px 3px #639bde35, 0 6px 17px #17253613; border: 1px solid #e2edfc;
 }
 .illustration .icon { width: 38px; height: 38px; stroke-width: 1.65; }
 .empty-state p, .chat-start p { color: var(--secondary); font-size: 14px; margin: 7px auto 20px; max-width: 270px; }
@@ -345,9 +424,8 @@ body:has(.mask:not([hidden])) .toast { bottom: calc(16px + var(--tab-safe)); }
 .chat-start .illustration { border-radius: 50%; }
 .chat-start .suggestion { display: flex; margin: 10px auto; min-height: 46px; padding: 10px 16px; font-weight: 500; font-size: 14px; border: 1px solid var(--line); border-radius: 24px; color: #35425a; }
 .suggestion .icon { width: 17px; color: var(--primary); }
-.chat-input-row { display: flex; align-items: center; gap: 6px; border-radius: 30px; padding: 6px; margin: 4px 15px 0; }
+.chat-input-row { z-index: 5; display: flex; align-items: center; gap: 6px; border-radius: 30px; padding: 6px; margin: 4px 15px 0; }
 .chat-input-row input { flex: 1; background: transparent; box-shadow: none; padding: 8px 10px; }
-.chat-input-row:focus-within { border-color: #a5cfff; }
 #btnChatSend { width: 42px; height: 42px; border-radius: 50%; }
 .msg { white-space: pre-wrap; overflow-wrap: anywhere; width: fit-content; max-width: 89%; line-height: 1.65; font-size: 16px; margin: 10px 0; padding: 11px 15px; border-radius: 20px; }
 .msg.user { color: #fff; background: var(--primary); margin-left: auto; border-bottom-right-radius: 6px; }
@@ -431,7 +509,7 @@ body:has(.mask:not([hidden])) .toast { bottom: calc(16px + var(--tab-safe)); }
 .ct-range { font-size: 12px; color: var(--secondary); margin-top: 2px; }
 .ct-nav, .ct-now { width: 42px; height: 42px; border-radius: 22px; color: var(--secondary); }
 .ct-now { width: auto; padding-inline: 12px; color: var(--primary); font-size: 14px; }
-.ct-now, .ct-nav.ct-on { background: var(--blue-soft); color: var(--primary); }
+.ct-nav.ct-on { color: var(--primary); }
 .ct-nav .icon { width: 19px; }
 .ct-content { padding: 0 6px var(--nav-reserve); }
 .ct-days {
@@ -514,8 +592,10 @@ body:has(.mask:not([hidden])) .toast { bottom: calc(16px + var(--tab-safe)); }
   .page-title { min-height: 42px; }
   h1 { font-size: 24px; }
   .segment { margin-top: 7px; height: 44px; }
+  #page-schedule { --overlap: 48px; }
   .ct-weekbar { margin-top: 4px; }
   .tab { gap: 1px; }
+  .tabbar { --gap: 6px; }
   .tab .icon { width: 20px; height: 20px; }
   .sheet-header { padding-block: 5px; }
   .empty-state { margin-top: 14px; }
@@ -536,7 +616,18 @@ body:has(.mask:not([hidden])) .toast { bottom: calc(16px + var(--tab-safe)); }
   #settingsSub .sheet { max-width: var(--page-width); }
   .ct-block { padding-inline: 6px; }
 }
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .glass, :is(.segment, .tabbar).glass { background: #f7faff; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .glass-plate { display: none; }
+  .add-fab { background: var(--solid); }
+  .glass::after { display: none; }
+  :is(.segment, .tabbar).touching::before { backdrop-filter: none; background: white; z-index: 0; }
+  .segment::before, .tabbar::before { backdrop-filter: none; background: #fff; z-index: 0; outline: 1px solid currentColor; }
+}
 @media (prefers-reduced-motion: reduce) {
+  :is(.segment, .tabbar).touching::before { --shape: translateY(0) scale(1); }
+  .tabbar.touching::before { --shape: translateY(0) scale(1.11,1.025); }
+  .glass.touching, .glass.touching button { transform: none !important; }
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
   .spinner { animation-duration: 1.5s !important; }
 }

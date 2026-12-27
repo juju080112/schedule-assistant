@@ -661,6 +661,8 @@ async function ensureNotifyPermission() {
   try {
     let perm = await LN().checkPermissions();
     if (perm.display === 'prompt' || perm.display === 'prompt-with-rationale') {
+      // 首次安装的系统权限弹窗放在图标落地后，已授权的启动不等待。
+      if (window.launchMotion && window.Capacitor?.getPlatform?.() === 'android') await launchMotion.settled;
       perm = await LN().requestPermissions();
     }
     return perm.display === 'granted';

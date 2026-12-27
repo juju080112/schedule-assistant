@@ -62,7 +62,13 @@ async function run() {
     const backgrounds = await page.evaluate(() => [getComputedStyle(document.body).backgroundColor,
       ...Array.from(document.querySelectorAll('.page'), p => getComputedStyle(p).backgroundColor)]);
     check(backgrounds.every(c => c === 'rgb(255, 255, 255)'), '五个主页均为纯白');
+    check(await page.evaluate(() => [...document.querySelectorAll('body, .page, .header')]
+      .every(el => getComputedStyle(el).backgroundImage === 'none' &&
+        getComputedStyle(el, '::before').backgroundImage === 'none' &&
+        getComputedStyle(el, '::after').backgroundImage === 'none')), '白底没有装饰图层');
     check(await visible('#scheduleEmpty') && !(await visible('#scheduleList .event')), '首次启动只有一个空状态');
+    check(await page.evaluate(() => !launchMotion.prepare(innerWidth/2, innerHeight/2, 192, innerWidth)
+      && !document.querySelector('.launching, .launch-arc')), '减少动态效果时跳过启动动画');
     check(await page.evaluate(() => !window.pdfjsLib && !window.mammoth), '启动不加载两套文档引擎');
     await page.evaluate(() => {
       window.pendingIds = new Set();
@@ -197,7 +203,7 @@ async function run() {
     check(await visible('.overdue') && (await text('.title')) === '待办 0', '过时仍原位显示');
     await page.evaluate(() => { scrollArea.scrollTop = 660; });
     check(await page.evaluate(() => Math.abs(document.querySelector('.date-head').getBoundingClientRect().top -
-      scrollArea.getBoundingClientRect().top) < 1), '长列表在滚动时保留当前日期');
+      document.querySelector('#page-schedule .header').getBoundingClientRect().bottom) < 1), '日程从玻璃控件下方滚过时，当前日期固定在工具栏下方');
     await bucket('done');
     check(await text('.title') === '待办 419', '已完成按时间倒序');
     await bucket('unfinished');
@@ -301,8 +307,187 @@ async function run() {
     await tap('#btnChatSend');
     await page.locator('.msg.ai').waitFor();
     check(await text('.msg.ai') === '本周有两节讨论课。', '发送并显示模拟回复');
+
+    // 控件内的拖动和日程行横划使用独立手势。拖过多项只提交最后一个。
+    async function scrub(selector, from, to, cancel = false) {
+      const buttons = page.locator(selector + ' button');
+      const start = await buttons.nth(from).boundingBox();
+      const end = await buttons.nth(to).boundingBox();
+      const touch = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+      const point = t => ({ x: start.x + start.width/2 + (end.x - start.x)*t, y: start.y + start.height/2 });
+      const appearance = b => {
+        const s = getComputedStyle(b);
+        return [s.transform, s.color, s.fontWeight, s.opacity];
+      };
+      const middle = buttons.nth((from + to) / 2);
+      const crossMiddle = Math.abs(to - from) > 1 && (from + to) % 2 === 0;
+      const before = crossMiddle && await middle.evaluate(appearance);
+      const waitAt = index => page.waitForFunction(([sel, i]) => {
+        const bar = document.querySelector(sel);
+        return bar.classList.contains('tracking') && Math.abs(parseFloat(bar.style.getPropertyValue('--preview')) - i) < .05;
+      }, [selector, index]);
+      await touch('touchStart', [point(0)]);
+      for (let i = 1; i <= 8; i++) {
+        await touch('touchMove', [point(i/8)]);
+        if (i === 4 && crossMiddle) {
+          await waitAt((from + to) / 2);
+          assert.deepEqual(await middle.evaluate(appearance), before, selector + ' 经过中间项时不放大、不变色');
+        }
+      }
+      await waitAt(to);
+      const pending = await buttons.nth(to).evaluate(b => !b.matches('.active, .cur'));
+      await touch(cancel ? 'touchCancel' : 'touchEnd', []);
+      return pending && await page.locator('.glass.tracking, .glass.touching, .glass .pressed').count() === 0;
+    }
+    await tab('schedule');
+    await bucket('unstarted');
+    // 录屏中的触点位于「AI 助手」左上方，落在导航的上内边距里。
+    const dock = await page.locator('.tabbar').boundingBox();
+    const edge = { x: dock.x + dock.width * .626, y: dock.y + dock.height * .074 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [edge] });
+    check(await page.locator('.tabbar').evaluate(el => el.style.getPropertyValue('--preview') === '3') &&
+      await visible('#page-schedule'), '底栏边缘按下时滑块预览对应位置');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    check(await visible('#page-chat') && !await visible('#detailMask'), '松开上边缘进入 AI 助手，不误触加号');
+    await page.touchscreen.tap(dock.x + dock.width - 2, dock.y + dock.height/2);
+    check(await visible('#page-settings'), '底栏右端圆弧可点击');
+    await page.touchscreen.tap(dock.x + 2, dock.y + dock.height/2);
+    check(await visible('#page-schedule'), '底栏左端圆弧可点击');
+    const status = await page.locator('#schTabs').boundingBox();
+    await page.touchscreen.tap(status.x + status.width/2, status.y + status.height - 2);
+    check(await page.getAttribute('[data-stab="unfinished"]', 'aria-pressed') === 'true', '顶栏底边也能切换状态');
+    await bucket('unstarted');
+    // 模拟 Android 识别长按后不再补发 click。按住只预览，松手就应切到目标栏。
+    for (const [sel, index, label] of [['.tabbar', 4, '底栏'], ['#schTabs', 2, '顶栏']]) {
+      const rail = page.locator(sel), dest = rail.locator('button').nth(index);
+      const box = await dest.boundingBox();
+      await dest.evaluate(b => {
+        b.dataset.releases = '0';
+        b.addEventListener('click', () => b.dataset.releases = String(+b.dataset.releases + 1));
+        b.addEventListener('touchend', e => e.preventDefault(), { once: true, passive: false });
+      });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart',
+        touchPoints: [{ x: box.x + box.width/2, y: box.y + box.height/2 }] });
+      await page.waitForTimeout(740);
+      const held = await dest.evaluate(b => b.matches('.pressed:not(.active)'));
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      const released = await dest.evaluate(b => b.matches('.active') && !b.parentElement.style.getPropertyValue('--preview'));
+      await page.waitForTimeout(480);
+      check(held && released && await dest.evaluate(b => b.matches('.active') && b.dataset.releases === '1'),
+        label + '长按后没有系统 click 仍立即切换一次，且不退回原位');
+      await rail.locator('button').first().tap();
+      await dest.tap();
+      check(await dest.getAttribute('data-releases') === '2', label + '正常轻点不会触发两次');
+      await rail.locator('button').first().tap();
+    }
+    check(await scrub('.tabbar', 0, 3, true) && await visible('#page-schedule'),
+      '底栏滑动只预览，系统取消后停在原页');
+    check(await scrub('.tabbar', 0, 4) && await visible('#page-settings') &&
+      await page.getAttribute('.tab[aria-current="page"]', 'data-page') === 'page-settings',
+      '底栏拖过多个图标后松手选中末项');
+    await page.locator('.tab[data-page="page-schedule"]').press('Enter');
+    check(await visible('#page-schedule'), '键盘也能切换玻璃控件');
+    check(await scrub('#schTabs', 0, 2) && await page.getAttribute('[data-stab="done"]', 'aria-pressed') === 'true',
+      '拖动状态栏与按钮点击选择同一栏目');
+    await tap('.event-main');
+    check(await scrub('#dBucketSeg', 2, 1, true) && await page.getAttribute('[data-b="done"]', 'aria-pressed') === 'true',
+      '详情中取消拖动不会改动草稿');
+    await tap('#detailClose');
+    await bucket('unstarted');
+    // 鼠标使用浏览器 click，允许松开与 click 之间多帧绘制。
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    for (const selector of ['#schTabs', '.tabbar']) {
+      const bar = page.locator(selector);
+      const result = await bar.evaluate(async el => {
+        const buttons = el.querySelectorAll('button');
+        const last = buttons.length - 1, target = buttons[last];
+        const box = target.getBoundingClientRect();
+        const send = type => target.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, isPrimary: true, pointerId: 17, pointerType: 'mouse', button: 0,
+          clientX: box.left + box.width/2, clientY: box.top + box.height/2
+        }));
+        const thumb = getComputedStyle(el, '::before');
+        const plate = getComputedStyle(el.querySelector('.glass-plate'));
+        const label = getComputedStyle(target);
+        const stacked = +plate.zIndex < +label.zIndex && +label.zIndex < +thumb.zIndex &&
+          plate.pointerEvents === 'none' && thumb.pointerEvents === 'none' &&
+          getComputedStyle(el).backdropFilter === 'none' && plate.backdropFilter.includes('#lens-');
+        const field = document.querySelector(el.style.getPropertyValue('--lift').slice(4,-1))
+          .querySelector('feDisplacementMap');
+        const initial = new DOMMatrixReadOnly(thumb.transform).m22;
+        const filter = thumb.backdropFilter;
+        const path = [];
+        const frames = async ms => {
+          const start = performance.now();
+          do {
+            await new Promise(requestAnimationFrame);
+            path.push(parseFloat(thumb.translate) / 100);
+          } while (performance.now() - start < ms);
+        };
+        send('pointerdown');
+        await frames(70);
+        const lifted = new DOMMatrixReadOnly(thumb.transform).m22 > initial && thumb.backdropFilter === filter;
+        const refracting = field.scale.baseVal > 0 && label.transform === 'none';
+        send('pointerup');
+        await frames(75);
+        const pending = el.style.getPropertyValue('--preview') === String(last) && !target.matches('.active');
+        target.click();
+        await frames(340);
+        const forward = path.every((v, i) => !i || v >= path[i-1] - .001);
+        const settled = Math.abs(path.at(-1) - last) < .001 && !el.style.getPropertyValue('--preview') &&
+          target.matches('.active') && thumb.backdropFilter === filter;
+        return { lifted, pending, forward, settled, stacked, refracting, neutral: field.scale.baseVal === 0 };
+      });
+      const name = selector === '#schTabs' ? '顶栏' : '底栏';
+      check(result.lifted && result.pending, name + '按下时玻璃放大，松手后保持目标直到点击生效');
+      check(result.forward && result.settled, name + '跨项切换时滑块单向移动并准确停靠');
+      check(result.stacked && result.refracting && result.neutral,
+        name + '滑块在底板和文字上方折射，按钮布局不变，松手后字形恢复');
+      await bar.locator('button').first().tap();
+    }
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    check(await page.evaluate(() => {
+      const bar = document.querySelector('.tabbar');
+      const fab = document.querySelector('#newSchedule');
+      const active = getComputedStyle(bar, '::before');
+      return active.backgroundColor.startsWith('rgba(255, 255, 255,') &&
+        getComputedStyle(fab).backgroundColor.startsWith('rgba(') && getComputedStyle(fab).opacity === '1';
+    }), '透明选中态和半透明蓝底不改变图标透明度');
+    check(await page.evaluate(() => {
+      const colors = sel => [getComputedStyle(document.querySelector(sel + ' .glass-plate')).backgroundColor,
+        getComputedStyle(document.querySelector(sel), '::before').backgroundColor].join('/');
+      return colors('#schTabs') === colors('.tabbar');
+    }),
+      '顶栏与底栏共用透光底色和选中态');
+    const lenses = await page.evaluate(() => [...document.querySelectorAll('.glass')].filter(el => el.offsetWidth)
+      .every(el => getComputedStyle(el.querySelector('.glass-plate') || el).backdropFilter
+        .includes('#lens-' + el.offsetWidth + '-' + el.offsetHeight)));
+    check(lenses && !await page.locator('.event .glass').count(), '折射按控件尺寸生成，长列表没有逐行滤镜');
+    await cdp.send('Emulation.setEmulatedMedia', { features: [
+      { name: 'prefers-reduced-transparency', value: 'reduce' }
+    ] });
+    check(await page.evaluate(() => getComputedStyle(document.querySelector('.tabbar .glass-plate')).display === 'none' &&
+      +getComputedStyle(document.querySelector('.tabbar'), '::before').zIndex < +getComputedStyle(document.querySelector('.tab')).zIndex &&
+      getComputedStyle(document.querySelector('.tabbar'), '::before').backdropFilter === 'none'),
+      '减少透明度时同时关闭导航与滑块滤镜');
+    await cdp.send('Emulation.setEmulatedMedia', { features: [
+      { name: 'prefers-reduced-motion', value: 'reduce' }
+    ] });
+
     for (const [width,height] of [[320,640],[393,852],[430,932],[844,390]]) {
       await page.setViewportSize({width,height});
+      await tab('schedule');
+      check(await page.evaluate(() => ['#schTabs', '.tabbar'].every(sel => {
+        const bar = document.querySelector(sel), bounds = bar.getBoundingClientRect();
+        const radius = bounds.height / 2;
+        const buttons = [...bar.querySelectorAll('button')];
+        const at = (x, y) => document.elementFromPoint(bounds.x + x, bounds.y + y)?.closest('button');
+        return buttons.every(button => {
+          const box = button.getBoundingClientRect();
+          const mid = box.x + box.width/2 - bounds.x;
+          return [2, bounds.height - 2].every(y => at(Math.max(radius, Math.min(bounds.width-radius, mid)), y) === button);
+        }) && !buttons.includes(at(2, 2)) && !buttons.includes(at(bounds.width - 2, 2));
+      })), width + 'px 下各项上下边沿可点击，圆角外不触发');
       for (const key of ['schedule','input','coursetable','chat','settings']) {
         await tab(key);
         assert.ok(!await overlap(), key + ' 超出 ' + width + 'px');
@@ -321,6 +506,64 @@ async function run() {
       await tap('#detailClose');
       check(true, width + ' × ' + height + ' 主页、设置子页、新建和聊天输入栏布局');
     }
+    // 与原生启动图交接。手动推进帧时间，检查变形、触底、反弹和收尾，避免依赖测试机帧率。
+    await cdp.send('Emulation.setEmulatedMedia', { features: [] });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.reload();
+    const launch = await page.evaluate(() => {
+      const nav = document.querySelector('.tabbar'), fab = document.querySelector('.add-fab');
+      const center = el => {
+        const {x,y,width:w,height:h} = el.getBoundingClientRect();
+        return { x:x+w/2, y:y+h/2, w, h };
+      };
+      const finalBar = center(nav), finalDot = center(fab);
+      // 物理屏幕中心比扣除系统栏后的 WebView 中心高 14px。
+      const start = () => launchMotion.prepare(393, 824, 384, 786);
+      const nativeFrame = window.requestAnimationFrame;
+      let tick;
+      try {
+        window.requestAnimationFrame = fn => { tick = fn; return 12345; };
+        if (!start()) throw Error('启动动画未进入准备状态');
+        const logo = center(fab);
+        const ready = document.querySelector('.launch-arc') && fab.querySelector('.icon').style.opacity === '0';
+        launchMotion.play();
+        tick(0);
+        tick(440);
+        const middle = center(nav), blue = center(fab);
+        const straight = !document.querySelector('.launch-arc') && nav.style.opacity === '1';
+        tick(735);
+        const compressed = center(nav);
+        tick(770);
+        const landed = center(fab);
+        tick(815);
+        const bounced = center(nav);
+        tick(850);
+        const sprung = center(fab);
+        tick(1060);
+        return [
+          ready && Math.abs(logo.x - 196.5) < .05 && Math.abs(logo.y - 412) < .05 && Math.abs(logo.w - 29.625) < .05,
+          straight && middle.w < finalBar.w && middle.y > logo.y && middle.y < finalBar.y
+            && blue.x > logo.x && blue.y > logo.y && blue.w > logo.w && blue.w < finalDot.w,
+          compressed.y > finalBar.y && compressed.h < finalBar.h && bounced.y < finalBar.y && bounced.h > finalBar.h,
+          landed.y > finalDot.y && landed.w > finalDot.w && sprung.y < finalDot.y && sprung.w < finalDot.w,
+          !document.querySelector('.launching, .landed, .launch-arc') && !start() &&
+            JSON.stringify([center(nav),center(fab)]) === JSON.stringify([finalBar,finalDot])
+        ];
+      } finally { window.requestAnimationFrame = nativeFrame; }
+    });
+    ['启动首帧对齐系统图标且隐藏加号', '圆环展开成真实底栏，蓝圆同步放大并下落',
+      '底栏触底后压缩回弹', '蓝圆稍后触底回弹', '落地后完整恢复布局，同一页面不重播']
+      .forEach((description, i) => check(launch[i], description));
+    await page.reload();
+    check(await page.evaluate(async () => {
+      if (!launchMotion.prepare(innerWidth/2, innerHeight/2, 192, innerWidth)) return false;
+      launchMotion.play();
+      window.dispatchEvent(new Event('pagehide'));
+      await launchMotion.settled;
+      window.dispatchEvent(new Event('pageshow'));
+      return !document.querySelector('.launching, .launch-arc') && !document.querySelector('#newSchedule').style.transform;
+    }), '启动中途切后台后清理图层，返回时不续播');
     check(!errors.length, '无界面脚本异常 ' + errors.join(' / '));
     check(!external.length, '未请求真实服务 ' + external.join(', '));
     console.log('通过 ' + count + ' 项界面检查');
